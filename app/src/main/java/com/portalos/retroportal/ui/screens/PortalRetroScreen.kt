@@ -2705,44 +2705,56 @@ private fun SystemTab(
                 }
             }
 
-            SystemSection.RGB -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (!canWriteSysSettings) {
+            SystemSection.RGB -> {
+                val rgbCtx = LocalContext.current
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     item {
                         RetroListRow(
                             palette = palette,
                             fontFamily = fontFamily,
-                            title = "Grant Hardware Control (WRITE_SETTINGS)",
-                            subtitle = "Required once so Portal Retro can control RG477M joystick RGB LEDs (no root)",
-                            onClick = onGrantWriteSettings,
+                            title = "Open Anbernic Control Center (Native RGB)",
+                            subtitle = "Opens RG477M's signed system panel to directly toggle the physical joystick LEDs",
+                            onClick = { Rg477mHardware.openAnbernicControlCenter(rgbCtx) },
                         )
                     }
-                }
-                item {
-                    RetroListRow(
-                        palette = palette,
-                        fontFamily = fontFamily,
-                        title = "RGB Joystick Lighting: ${if (rgbEnabled) "ON" else "OFF"}",
-                        subtitle = "Controls RG477M led_enable & KEY_LIGHT_SWITCH",
-                        onClick = onToggleRgb,
-                    )
-                }
-                item {
-                    RetroListRow(
-                        palette = palette,
-                        fontFamily = fontFamily,
-                        title = "RGB Effect: ${Rg477mHardware.rgbEffectLabel(rgbEffect)}",
-                        subtitle = "Tap / A to cycle (Static, Breathing, Rainbow, Chasing/Pulse, Gradient, Marquee)",
-                        onClick = onCycleRgbEffect,
-                    )
-                }
-                item {
-                    RetroListRow(
-                        palette = palette,
-                        fontFamily = fontFamily,
-                        title = "RGB Brightness: $rgbBrightness%",
-                        subtitle = "Tap / A to cycle brightness (10% / 25% / 50% / 75% / 100%)",
-                        onClick = onCycleRgbBrightness,
-                    )
+                    if (!canWriteSysSettings) {
+                        item {
+                            RetroListRow(
+                                palette = palette,
+                                fontFamily = fontFamily,
+                                title = "Grant Hardware Control (WRITE_SETTINGS)",
+                                subtitle = "Required once for cpu_mode, fan_mode & brightness tweaks (no root)",
+                                onClick = onGrantWriteSettings,
+                            )
+                        }
+                    }
+                    item {
+                        RetroListRow(
+                            palette = palette,
+                            fontFamily = fontFamily,
+                            title = "RGB System Flag: ${if (rgbEnabled) "ON" else "OFF"}",
+                            subtitle = "Writes led_enable & KEY_LIGHT_SWITCH (note: stock firmware only updates LEDs via native panel)",
+                            onClick = onToggleRgb,
+                        )
+                    }
+                    item {
+                        RetroListRow(
+                            palette = palette,
+                            fontFamily = fontFamily,
+                            title = "RGB Effect Flag: ${Rg477mHardware.rgbEffectLabel(rgbEffect)}",
+                            subtitle = "Writes led_effect (Static / Breathing / Rainbow / Pulse / Gradient / Marquee)",
+                            onClick = onCycleRgbEffect,
+                        )
+                    }
+                    item {
+                        RetroListRow(
+                            palette = palette,
+                            fontFamily = fontFamily,
+                            title = "RGB Brightness Flag: $rgbBrightness%",
+                            subtitle = "Writes KEY_LIGHT_RELEASE_LEVEL (10% / 25% / 50% / 75% / 100%)",
+                            onClick = onCycleRgbBrightness,
+                        )
+                    }
                 }
             }
 
@@ -3826,234 +3838,267 @@ private fun QuickSettingsOverlay(
     var fanMode by remember { mutableIntStateOf(Rg477mHardware.readFanMode(context)) }
     var cpuMode by remember { mutableIntStateOf(Rg477mHardware.readCpuMode(context)) }
 
-    val cardShape = RoundedCornerShape(palette.radiusDp.dp.coerceAtLeast(10.dp))
+    val cardShape = RoundedCornerShape(palette.radiusDp.dp)
     val pillShape = RoundedCornerShape(if (palette.pixel) 0.dp else 999.dp)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.62f))
+            .background(Color.Black.copy(alpha = 0.68f))
             .clickable(onClick = onDismiss)
-            .padding(horizontal = 18.dp, vertical = 14.dp),
+            .padding(horizontal = 22.dp, vertical = 14.dp),
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(palette.radiusDp.dp.coerceAtLeast(16.dp)))
-                .background(Brush.verticalGradient(listOf(palette.bgTop.copy(alpha = 0.98f), palette.bgBottom.copy(alpha = 0.98f))))
-                .border(2.dp, palette.accents[3].copy(alpha = 0.6f), RoundedCornerShape(palette.radiusDp.dp.coerceAtLeast(16.dp)))
+                .clip(cardShape)
+                .background(Brush.verticalGradient(listOf(palette.bgTop, palette.bgBottom)))
+                .border(2.5.dp, palette.accents[3], cardShape)
                 .clickable {}
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // Row 1: 3 wide connectivity pills (Wi-Fi, Bluetooth, RGB LEDs)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                QsWideTile(
-                    palette = palette,
-                    fontFamily = fontFamily,
-                    icon = "◔",
-                    label = wifiLabel,
-                    active = wifiOn,
-                    modifier = Modifier.weight(1f),
-                    onClick = onOpenWifi,
-                )
-                QsWideTile(
-                    palette = palette,
-                    fontFamily = fontFamily,
-                    icon = "ᛒ",
-                    label = if (btOn) "BT On" else "Off",
-                    active = btOn,
-                    modifier = Modifier.weight(1f),
-                    onClick = onOpenBluetooth,
-                )
-                QsWideTile(
-                    palette = palette,
-                    fontFamily = fontFamily,
-                    icon = "✦",
-                    label = if (rgbEnabled) "RGB On" else "Off",
-                    active = rgbEnabled,
-                    modifier = Modifier.weight(1f),
-                    onClick = onToggleRgb,
-                )
-            }
-
-            // Row 2: 6 compact toggle icons
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                QsIconTile(
-                    palette = palette,
-                    fontFamily = fontFamily,
-                    icon = if (volume > 0) "🔊" else "🔇",
-                    active = volume > 0,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        DeviceControls.toggleMute(context)
-                        volume = DeviceControls.readVolumePercent(context)
-                    },
-                )
-                QsIconTile(
-                    palette = palette,
-                    fontFamily = fontFamily,
-                    icon = "◐",
-                    active = autoBright,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        DeviceControls.toggleAutoBrightness(context)
-                        autoBright = DeviceControls.isAutoBrightness(context)
-                    },
-                )
-                QsIconTile(
-                    palette = palette,
-                    fontFamily = fontFamily,
-                    icon = "≫",
-                    active = fanMode > 0,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        onCycleFan()
-                        fanMode = Rg477mHardware.readFanMode(context)
-                    },
-                )
-                QsIconTile(
-                    palette = palette,
-                    fontFamily = fontFamily,
-                    icon = "✈",
-                    active = false,
-                    modifier = Modifier.weight(1f),
-                    onClick = onOpenAirplane,
-                )
-                QsIconTile(
-                    palette = palette,
-                    fontFamily = fontFamily,
-                    icon = "≈",
-                    active = hapticsEnabled,
-                    modifier = Modifier.weight(1f),
-                    onClick = onToggleHaptics,
-                )
-                QsIconTile(
-                    palette = palette,
-                    fontFamily = fontFamily,
-                    icon = "✧",
-                    active = rgbEnabled,
-                    modifier = Modifier.weight(1f),
-                    onClick = onCycleRgbEffect,
-                )
-            }
-
-            // Row 3: 6 quick-action tiles
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                QsIconTile(palette, fontFamily, "▤", false, Modifier.weight(1f), onRescanRoms)
-                QsIconTile(palette, fontFamily, "↓", false, Modifier.weight(1f), onOpenThemeStore)
-                QsIconTile(palette, fontFamily, "⊞", overlayEnabled, Modifier.weight(1f), onOpenOverlay)
-                QsIconTile(palette, fontFamily, "◎", false, Modifier.weight(1f), onTakeScreenshot)
-                QsIconTile(
-                    palette = palette,
-                    fontFamily = fontFamily,
-                    icon = "▦",
-                    active = cpuMode >= 2,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        onCycleCpu()
-                        cpuMode = Rg477mHardware.readCpuMode(context)
-                    },
-                )
-                QsIconTile(palette, fontFamily, "⏻", false, Modifier.weight(1f), onOpenSettings)
-            }
-
-            // Brightness Pill Slider
-            QsPillSlider(
-                palette = palette,
-                fontFamily = fontFamily,
-                icon = "☼",
-                value = brightness / 100f,
-                rightLabel = "$brightness%",
-                onValueChange = { v ->
-                    val pct = (v * 100f).toInt().coerceIn(5, 100)
-                    brightness = pct
-                    DeviceControls.writeBrightnessPercent(context, pct)
-                },
-            )
-
-            // Volume Pill Slider
-            QsPillSlider(
-                palette = palette,
-                fontFamily = fontFamily,
-                icon = if (volume > 0) "♪" else "×",
-                value = volume / 100f,
-                rightLabel = if (volume == 0) "Muted" else "$volume%",
-                onValueChange = { v ->
-                    val pct = (v * 100f).toInt().coerceIn(0, 100)
-                    volume = pct
-                    DeviceControls.writeVolumePercent(context, pct)
-                },
-            )
-
-            // Music Mini-Player Card
+            // RetroPortal-styled Control Center Header
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(cardShape)
-                    .background(palette.surface)
-                    .border(1.dp, palette.dim.copy(alpha = 0.25f), cardShape)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(if (palette.pixel) 0.dp else 10.dp))
-                        .background(palette.accents[3].copy(alpha = 0.18f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("♫", color = palette.accents[3], fontFamily = fontFamily, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Music", color = palette.text, fontFamily = fontFamily, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(RoundedCornerShape(if (palette.pixel) 0.dp else 3.dp))
+                            .background(palette.accents[3])
+                    )
                     Text(
-                        if (bgmEnabled) "Playing • ${bgmStyle.label}" else "Nothing playing",
-                        color = palette.sub,
+                        "CONTROL CENTER",
+                        color = palette.text,
                         fontFamily = fontFamily,
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.2.sp,
                     )
                 }
                 FocusableChip(
                     palette = palette,
                     fontFamily = fontFamily,
-                    label = if (bgmEnabled) "Next" else "Play",
-                    bgColor = palette.surfaceSelected,
-                    textColor = palette.text,
-                    horizontalPad = 14,
-                    verticalPad = 6,
-                    fontSize = 12,
-                    onClick = if (bgmEnabled) onNextBgmTrack else onToggleBgm,
-                )
-                FocusableChip(
-                    palette = palette,
-                    fontFamily = fontFamily,
-                    label = if (bgmEnabled) "Off" else "Open",
+                    label = "Close",
                     bgColor = palette.surface,
-                    textColor = palette.accents[3],
-                    horizontalPad = 14,
-                    verticalPad = 6,
-                    fontSize = 12,
-                    onClick = if (bgmEnabled) onToggleBgm else onDismiss,
+                    textColor = palette.sub,
+                    horizontalPad = 12,
+                    verticalPad = 5,
+                    fontSize = 11,
+                    onClick = onDismiss,
                 )
             }
 
-            // Bottom Pull Handle
-            Box(
-                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-                contentAlignment = Alignment.Center,
+            // Classic 4-color PortalRetro stripe
+            Row(modifier = Modifier.fillMaxWidth().height(3.dp)) {
+                palette.accents.forEach { c ->
+                    Box(modifier = Modifier.weight(1f).fillMaxHeight().background(c))
+                }
+            }
+
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(width = 48.dp, height = 4.dp)
-                        .clip(pillShape)
-                        .background(palette.dim.copy(alpha = 0.5f))
-                        .clickable(onClick = onDismiss)
+                // Row 1: 3 wide connectivity / native panel pills
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    QsWideTile(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        badge = "WIFI",
+                        label = wifiLabel,
+                        active = wifiOn,
+                        modifier = Modifier.weight(1f),
+                        onClick = onOpenWifi,
+                    )
+                    QsWideTile(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        badge = "BT",
+                        label = if (btOn) "On" else "Off",
+                        active = btOn,
+                        modifier = Modifier.weight(1f),
+                        onClick = onOpenBluetooth,
+                    )
+                    QsWideTile(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        badge = "RGB",
+                        label = "Anbernic Panel",
+                        active = rgbEnabled,
+                        modifier = Modifier.weight(1.15f),
+                        onClick = {
+                            onDismiss()
+                            Rg477mHardware.openAnbernicControlCenter(context)
+                        },
+                    )
+                }
+
+                // Row 2: 4 clean labeled hardware toggles
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    QsLabelTile(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        title = "AUDIO",
+                        value = if (volume > 0) "ON" else "MUTED",
+                        active = volume > 0,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            DeviceControls.toggleMute(context)
+                            volume = DeviceControls.readVolumePercent(context)
+                        },
+                    )
+                    QsLabelTile(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        title = "AUTO BRT",
+                        value = if (autoBright) "ON" else "OFF",
+                        active = autoBright,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            DeviceControls.toggleAutoBrightness(context)
+                            autoBright = DeviceControls.isAutoBrightness(context)
+                        },
+                    )
+                    QsLabelTile(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        title = "FAN",
+                        value = Rg477mHardware.fanLabel(fanMode).uppercase(),
+                        active = fanMode > 0,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            onCycleFan()
+                            fanMode = Rg477mHardware.readFanMode(context)
+                        },
+                    )
+                    QsLabelTile(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        title = "POWER",
+                        value = Rg477mHardware.cpuLabel(cpuMode).uppercase(),
+                        active = cpuMode >= 2,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            onCycleCpu()
+                            cpuMode = Rg477mHardware.readCpuMode(context)
+                        },
+                    )
+                }
+
+                // Row 3: 4 clean quick actions
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    QsLabelTile(palette, fontFamily, "LIBRARY", "RESCAN", false, Modifier.weight(1f), onRescanRoms)
+                    QsLabelTile(palette, fontFamily, "STORE", "THEMES", false, Modifier.weight(1f), onOpenThemeStore)
+                    QsLabelTile(palette, fontFamily, "IN-GAME", if (overlayEnabled) "OVERLAY ON" else "OVERLAY", overlayEnabled, Modifier.weight(1f), onOpenOverlay)
+                    QsLabelTile(palette, fontFamily, "CAPTURE", "SHOT", false, Modifier.weight(1f), onTakeScreenshot)
+                }
+
+                // Brightness Pill Slider
+                QsPillSlider(
+                    palette = palette,
+                    fontFamily = fontFamily,
+                    badge = "BRT",
+                    value = brightness / 100f,
+                    rightLabel = "$brightness%",
+                    onValueChange = { v ->
+                        val pct = (v * 100f).toInt().coerceIn(5, 100)
+                        brightness = pct
+                        DeviceControls.writeBrightnessPercent(context, pct)
+                    },
                 )
+
+                // Volume Pill Slider
+                QsPillSlider(
+                    palette = palette,
+                    fontFamily = fontFamily,
+                    badge = "VOL",
+                    value = volume / 100f,
+                    rightLabel = if (volume == 0) "MUTE" else "$volume%",
+                    onValueChange = { v ->
+                        val pct = (v * 100f).toInt().coerceIn(0, 100)
+                        volume = pct
+                        DeviceControls.writeVolumePercent(context, pct)
+                    },
+                )
+
+                // Bottom row: Music Mini-Player + Android Settings
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(cardShape)
+                        .background(palette.surface)
+                        .border(1.dp, palette.dim.copy(alpha = 0.25f), cardShape)
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(if (palette.pixel) 0.dp else 8.dp))
+                            .background(palette.accents[3].copy(alpha = 0.2f))
+                            .border(1.dp, palette.accents[3].copy(alpha = 0.6f), RoundedCornerShape(if (palette.pixel) 0.dp else 8.dp))
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("BGM", color = palette.accents[3], fontFamily = fontFamily, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            if (bgmEnabled) "Playing • ${bgmStyle.label}" else "Music Paused",
+                            color = palette.text,
+                            fontFamily = fontFamily,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            "Haptics: ${if (hapticsEnabled) "ON" else "OFF"} • Theme: ${palette.nameEn}",
+                            color = palette.sub,
+                            fontFamily = fontFamily,
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    FocusableChip(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        label = if (bgmEnabled) "Next" else "Play",
+                        bgColor = palette.surfaceSelected,
+                        textColor = palette.text,
+                        horizontalPad = 12,
+                        verticalPad = 6,
+                        fontSize = 11,
+                        onClick = if (bgmEnabled) onNextBgmTrack else onToggleBgm,
+                    )
+                    FocusableChip(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        label = if (bgmEnabled) "Off" else "Sys",
+                        bgColor = palette.surfaceSelected,
+                        textColor = palette.accents[3],
+                        horizontalPad = 12,
+                        verticalPad = 6,
+                        fontSize = 11,
+                        onClick = if (bgmEnabled) onToggleBgm else onOpenSettings,
+                    )
+                }
+
+                // Bottom Handle
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 48.dp, height = 4.dp)
+                            .clip(pillShape)
+                            .background(palette.dim.copy(alpha = 0.45f))
+                            .clickable(onClick = onDismiss)
+                    )
+                }
             }
         }
     }
@@ -4063,7 +4108,7 @@ private fun QuickSettingsOverlay(
 private fun QsWideTile(
     palette: PortalThemePalette,
     fontFamily: FontFamily,
-    icon: String,
+    badge: String,
     label: String,
     active: Boolean,
     modifier: Modifier = Modifier,
@@ -4071,7 +4116,7 @@ private fun QsWideTile(
 ) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused) 1.035f else 1f, tween(100), label = "qswScale")
-    val shape = RoundedCornerShape(if (palette.pixel) 0.dp else 14.dp)
+    val shape = RoundedCornerShape(palette.radiusDp.dp)
     Row(
         modifier = modifier
             .height(48.dp)
@@ -4092,12 +4137,12 @@ private fun QsWideTile(
     ) {
         Box(
             modifier = Modifier
-                .size(28.dp)
-                .clip(RoundedCornerShape(if (palette.pixel) 0.dp else 999.dp))
-                .background(if (active) palette.onAccent.copy(alpha = 0.18f) else palette.surfaceSelected),
+                .clip(RoundedCornerShape(if (palette.pixel) 0.dp else 6.dp))
+                .background(if (active) palette.onAccent.copy(alpha = 0.2f) else palette.surfaceSelected)
+                .padding(horizontal = 6.dp, vertical = 3.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Text(icon, color = if (active) palette.onAccent else palette.accents[3], fontFamily = fontFamily, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Text(badge, color = if (active) palette.onAccent else palette.accents[3], fontFamily = fontFamily, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
         }
         Text(
             label,
@@ -4112,20 +4157,21 @@ private fun QsWideTile(
 }
 
 @Composable
-private fun QsIconTile(
+private fun QsLabelTile(
     palette: PortalThemePalette,
     fontFamily: FontFamily,
-    icon: String,
+    title: String,
+    value: String,
     active: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.035f else 1f, tween(100), label = "qsiScale")
-    val shape = RoundedCornerShape(if (palette.pixel) 0.dp else 12.dp)
-    Box(
+    val scale by animateFloatAsState(if (focused) 1.035f else 1f, tween(100), label = "qslScale")
+    val shape = RoundedCornerShape(palette.radiusDp.dp)
+    Column(
         modifier = modifier
-            .height(44.dp)
+            .height(50.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(shape)
             .background(if (active) palette.accents[3] else palette.surface)
@@ -4136,10 +4182,29 @@ private fun QsIconTile(
             )
             .onFocusChanged { focused = it.isFocused }
             .focusable()
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(icon, color = if (active) palette.onAccent else palette.accents[3], fontFamily = fontFamily, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Text(
+            title,
+            color = if (active) palette.onAccent.copy(alpha = 0.8f) else palette.dim,
+            fontFamily = fontFamily,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+        )
+        Text(
+            value,
+            color = if (active) palette.onAccent else palette.text,
+            fontFamily = fontFamily,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
 
@@ -4147,12 +4212,12 @@ private fun QsIconTile(
 private fun QsPillSlider(
     palette: PortalThemePalette,
     fontFamily: FontFamily,
-    icon: String,
+    badge: String,
     value: Float,
     rightLabel: String,
     onValueChange: (Float) -> Unit,
 ) {
-    val shape = RoundedCornerShape(if (palette.pixel) 0.dp else 999.dp)
+    val shape = RoundedCornerShape(palette.radiusDp.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -4166,12 +4231,12 @@ private fun QsPillSlider(
     ) {
         Box(
             modifier = Modifier
-                .size(28.dp)
-                .clip(shape)
-                .background(palette.accents[3]),
+                .clip(RoundedCornerShape(if (palette.pixel) 0.dp else 6.dp))
+                .background(palette.accents[3])
+                .padding(horizontal = 8.dp, vertical = 4.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Text(icon, color = palette.onAccent, fontFamily = fontFamily, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            Text(badge, color = palette.onAccent, fontFamily = fontFamily, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
         }
         Slider(
             value = value.coerceIn(0f, 1f),
@@ -4187,8 +4252,8 @@ private fun QsPillSlider(
             rightLabel,
             color = palette.text,
             fontFamily = fontFamily,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
             maxLines = 1,
             softWrap = false,
             modifier = Modifier.widthIn(min = 42.dp),

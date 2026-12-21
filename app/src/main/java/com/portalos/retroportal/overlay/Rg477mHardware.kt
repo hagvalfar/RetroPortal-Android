@@ -121,6 +121,15 @@ object Rg477mHardware {
         }.getOrDefault(false)
     }
 
+    /**
+     * Opens Anbernic's built-in Control Center overlay (signed system app on RG477M)
+     * which directly drives the privileged joystick RGB LED / fan HAL.
+     */
+    fun openAnbernicControlCenter(context: Context): Boolean = runCatching {
+        context.sendBroadcast(Intent("com.anbernic.control.ACTION_TOGGLE_CONTROL_CENTER"))
+        true
+    }.getOrDefault(false)
+
     @Suppress("DEPRECATION")
     fun readRefreshRateHz(context: Context): Int = runCatching {
         val wm = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager

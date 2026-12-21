@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
@@ -24,6 +25,9 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.compose.ui.graphics.toArgb
+import com.portalos.retroportal.ui.theme.PortalThemePalette
+import com.portalos.retroportal.ui.theme.PortalThemes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -31,8 +35,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
- * Floating RetroPortal In-Game Overlay (right-edge swipe handle + live HUD pill + quick panel).
- * Works over any emulator without root once SYSTEM_ALERT_WINDOW is granted.
+ * Theme-adaptive RetroPortal In-Game Overlay (right-edge swipe handle + live HUD pill + drawer).
+ * Dynamically reads the active PortalThemePalette so it looks 100% cohesive with the launcher.
  */
 class InGameOverlayService : Service() {
     companion object {
@@ -94,6 +98,16 @@ class InGameOverlayService : Service() {
         }
     }
 
+    private fun activePalette(): PortalThemePalette {
+        val prefs = getSharedPreferences("retroportal", MODE_PRIVATE)
+        val base = PortalThemes.byId(prefs.getString("theme_id", "portal"))
+        val rOverride = prefs.getFloat("radius_override", -1f)
+        return if (rOverride >= 0f) base.copy(radiusDp = rOverride) else base
+    }
+
+    private fun withAlpha(argb: Int, alpha: Float): Int =
+        Color.argb((alpha * 255).toInt().coerceIn(0, 255), Color.red(argb), Color.green(argb), Color.blue(argb))
+
     override fun onCreate() {
         super.onCreate()
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
@@ -120,8 +134,12 @@ class InGameOverlayService : Service() {
                 if (hudEnabled) showHud() else hideHud()
             }
             ACTION_START, null -> {
-                if (edgeHandleView == null) addEdgeHandle()
-                if (hudEnabled && hudView == null) showHud()
+                removeViewSafe(edgeHandleView); edgeHandleView = null
+                addEdgeHandle()
+                if (hudEnabled) {
+                    removeViewSafe(hudView); hudView = null
+                    showHud()
+                }
             }
         }
         return START_STICKY
@@ -185,16 +203,21 @@ class InGameOverlayService : Service() {
 
     private fun addEdgeHandle() {
         if (edgeHandleView != null) return
+        val pal = activePalette()
+        val accent = pal.accents[3].toArgb()
+        val r = if (pal.pixel) 0f else dp(8).toFloat()
+
         val pill = View(this).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadii = floatArrayOf(dp(8).toFloat(), dp(8).toFloat(), 0f, 0f, 0f, 0f, dp(8).toFloat(), dp(8).toFloat())
-                setColor(Color.parseColor("#B338BDF8"))
+                cornerRadii = floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r)
+                setColor(withAlpha(accent, 0.78f))
+                setStroke(dp(1), withAlpha(pal.text.toArgb(), 0.35f))
             }
         }
         val wrapper = LinearLayout(this).apply {
             gravity = Gravity.CENTER_VERTICAL or Gravity.END
-            addView(pill, LinearLayout.LayoutParams(dp(7), dp(84)))
+            addView(pill, LinearLayout.LayoutParams(dp(7), dp(88)))
             var downX = 0f
             var triggered = false
             setOnTouchListener { _, ev ->
@@ -239,14 +262,17 @@ class InGameOverlayService : Service() {
             updateHudText()
             return
         }
+        val pal = activePalette()
+        val r = if (pal.pixel) 0f else dp(pal.radiusDp.toInt().coerceIn(4, 10)).toFloat()
         val tv = TextView(this).apply {
-            setTextColor(Color.WHITE)
+            setTextColor(pal.text.toArgb())
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            typeface = Typeface.create(if (pal.pixel) Typeface.MONOSPACE else Typeface.SANS_SERIF, Typeface.BOLD)
             setPadding(dp(10), dp(5), dp(10), dp(5))
             background = GradientDrawable().apply {
-                cornerRadius = dp(8).toFloat()
-                setColor(Color.parseColor("#CC111827"))
-                setStroke(dp(1), Color.parseColor("#8838BDF8"))
+                cornerRadius = r
+                setColor(withAlpha(pal.bgTop.toArgb(), 0.88f))
+                setStroke(dp(1), withAlpha(pal.accents[3].toArgb(), 0.85f))
             }
         }
         val params = WindowManager.LayoutParams(
@@ -278,47 +304,70 @@ class InGameOverlayService : Service() {
 
     private fun updateHudText() {
         val tv = hudView ?: return
+        val pal = activePalette()
         val hz = Rg477mHardware.readRefreshRateHz(this)
         val ram = Rg477mHardware.readRamUsagePercent(this)
         val temp = Rg477mHardware.readBatteryTempC(this)
         val cpu = Rg477mHardware.cpuLabel(Rg477mHardware.readCpuMode(this))
-        val rec = if (ScreenCaptureHelper.isRecording) "  ● REC" else ""
-        tv.text = "${hz}Hz • RAM ${ram}% • ${String.format("%.1f", temp)}°C • $cpu$rec"
-        tv.setTextColor(if (ScreenCaptureHelper.isRecording) Color.parseColor("#FF6B6B") else Color.WHITE)
+        val rec = if (ScreenCaptureHelper.isRecording) "  [REC]" else ""
+        tv.text = "${hz}Hz  •  RAM ${ram}%  •  ${String.format("%.1f", temp)}°C  •  $cpu$rec"
+        tv.setTextColor(if (ScreenCaptureHelper.isRecording) pal.accents[0].toArgb() else pal.text.toArgb())
     }
 
     private fun showPanel() {
         hidePanel()
+        val pal = activePalette()
+        val tf = if (pal.pixel) Typeface.MONOSPACE else Typeface.SANS_SERIF
+        val r = if (pal.pixel) 0f else dp(pal.radiusDp.toInt().coerceIn(8, 18)).toFloat()
+        val accent = pal.accents[3].toArgb()
+        val surface = pal.surface.toArgb()
+        val surfaceSel = pal.surfaceSelected.toArgb()
+        val textCol = pal.text.toArgb()
+        val subCol = pal.sub.toArgb()
+        val onAccCol = pal.onAccent.toArgb()
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
-            setBackgroundColor(Color.parseColor("#66000000"))
+            setBackgroundColor(Color.parseColor("#73000000"))
             setOnClickListener { hidePanel() }
         }
 
         val drawer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(14), dp(14), dp(14))
-            background = GradientDrawable().apply {
-                cornerRadii = floatArrayOf(dp(14).toFloat(), dp(14).toFloat(), 0f, 0f, 0f, 0f, dp(14).toFloat(), dp(14).toFloat())
-                setColor(Color.parseColor("#F0111827"))
-                setStroke(dp(2), Color.parseColor("#FF38BDF8"))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(withAlpha(pal.bgTop.toArgb(), 0.97f), withAlpha(pal.bgBottom.toArgb(), 0.97f)),
+            ).apply {
+                cornerRadii = floatArrayOf(r, r, 0f, 0f, 0f, 0f, r, r)
+                setStroke(dp(2), accent)
             }
-            setOnClickListener { /* consume backdrop taps */ }
+            setOnClickListener { }
         }
 
-        // Header + PortalRetro 4-color accent bar
+        // Header matching PortalRetro launcher
         drawer.addView(TextView(this).apply {
             text = "PORTAL IN-GAME"
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setPadding(0, 0, 0, dp(6))
+            setTextColor(textCol)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.create(tf, Typeface.BOLD)
+            letterSpacing = 0.08f
+            setPadding(0, 0, 0, dp(3))
         })
+        drawer.addView(TextView(this).apply {
+            text = "Theme: ${pal.nameEn}"
+            setTextColor(subCol)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f)
+            typeface = tf
+            setPadding(0, 0, 0, dp(7))
+        })
+
+        // Classic 4-color PortalRetro stripe
         val stripe = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf("#EF4444", "#F59E0B", "#10B981", "#38BDF8").forEach { hex ->
+        pal.accents.forEach { c ->
             stripe.addView(
-                View(this).apply { setBackgroundColor(Color.parseColor(hex)) },
+                View(this).apply { setBackgroundColor(c.toArgb()) },
                 LinearLayout.LayoutParams(0, dp(3), 1f),
             )
         }
@@ -329,88 +378,100 @@ class InGameOverlayService : Service() {
         val buttonsCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
 
         // HUD Toggle
-        val hudBtn = makeActionBtn("HUD: ${if (hudEnabled) "ON" else "OFF"}", if (hudEnabled) "#0284C7" else "#1F2937") {}
+        val hudBtn = makeBtn(
+            "HUD: ${if (hudEnabled) "ON" else "OFF"}",
+            if (hudEnabled) accent else surface,
+            if (hudEnabled) onAccCol else textCol,
+            accent,
+            pal.dim.toArgb(),
+            r, tf,
+        ) {}
         hudBtn.setOnClickListener {
             hudEnabled = !hudEnabled
             if (hudEnabled) showHud() else hideHud()
             hudBtn.text = "HUD: ${if (hudEnabled) "ON" else "OFF"}"
-            styleBtn(hudBtn, if (hudEnabled) "#0284C7" else "#1F2937")
+            hudBtn.setTextColor(if (hudEnabled) onAccCol else textCol)
+            styleBtn(hudBtn, if (hudEnabled) accent else surface, if (hudEnabled) accent else pal.dim.toArgb(), r)
         }
         buttonsCol.addView(hudBtn, btnLp())
 
         // Performance Profile (RG477M cpu_mode)
-        val cpuBtn = makeActionBtn("Power: ${Rg477mHardware.cpuLabel(Rg477mHardware.readCpuMode(this))}", "#1F2937") {}
+        val cpuBtn = makeBtn(
+            "POWER: ${Rg477mHardware.cpuLabel(Rg477mHardware.readCpuMode(this))}",
+            surface, textCol, pal.dim.toArgb(), pal.dim.toArgb(), r, tf,
+        ) {}
         cpuBtn.setOnClickListener {
             val modes = Rg477mHardware.CPU_MODES
             val cur = Rg477mHardware.readCpuMode(this)
             val idx = modes.indexOfFirst { it.first == cur }
             val next = modes[(idx + 1) % modes.size]
             if (Rg477mHardware.writeCpuMode(this, next.first)) {
-                cpuBtn.text = "Power: ${next.second}"
+                cpuBtn.text = "POWER: ${next.second}"
                 toast("Performance: ${next.second}")
                 updateHudText()
             } else {
-                toast("Grant 'Modify System Settings' in Portal Retro")
+                toast("Grant 'Modify system settings' in Settings")
             }
         }
         buttonsCol.addView(cpuBtn, btnLp())
 
         // Fan Speed (RG477M fan_mode)
-        val fanBtn = makeActionBtn("Fan: ${Rg477mHardware.fanLabel(Rg477mHardware.readFanMode(this))}", "#1F2937") {}
+        val fanBtn = makeBtn(
+            "FAN: ${Rg477mHardware.fanLabel(Rg477mHardware.readFanMode(this))}",
+            surface, textCol, pal.dim.toArgb(), pal.dim.toArgb(), r, tf,
+        ) {}
         fanBtn.setOnClickListener {
             val modes = Rg477mHardware.FAN_MODES
             val cur = Rg477mHardware.readFanMode(this)
             val idx = modes.indexOfFirst { it.first == cur }
             val next = modes[(idx + 1) % modes.size]
             if (Rg477mHardware.writeFanMode(this, next.first)) {
-                fanBtn.text = "Fan: ${next.second}"
+                fanBtn.text = "FAN: ${next.second}"
                 toast("Fan: ${next.second}")
             } else {
-                toast("Grant 'Modify System Settings' in Portal Retro")
+                toast("Grant 'Modify system settings' in Settings")
             }
         }
         buttonsCol.addView(fanBtn, btnLp())
 
-        // Scaling / Resolution Mode (switch_resolution_by_mode)
-        val scaleBtn = makeActionBtn("Scaling: ${Rg477mHardware.readScalingMode(this)}", "#1F2937") {}
+        // Scaling Mode
+        val scaleBtn = makeBtn(
+            "SCALE: ${Rg477mHardware.readScalingMode(this)}",
+            surface, textCol, pal.dim.toArgb(), pal.dim.toArgb(), r, tf,
+        ) {}
         scaleBtn.setOnClickListener {
             val modes = Rg477mHardware.SCALING_MODES
             val cur = Rg477mHardware.readScalingMode(this)
             val idx = modes.indexOf(cur)
             val next = modes[(idx + 1) % modes.size]
             if (Rg477mHardware.writeScalingMode(this, next)) {
-                scaleBtn.text = "Scaling: $next"
+                scaleBtn.text = "SCALE: $next"
                 toast("Scaling: $next")
             } else {
-                toast("Grant 'Modify System Settings' in Portal Retro")
+                toast("Grant 'Modify system settings' in Settings")
             }
         }
         buttonsCol.addView(scaleBtn, btnLp())
 
-        // RGB Joystick LEDs Quick Toggle (RG477M led_enable / KEY_LIGHT_SWITCH)
-        val rgbOnInit = Rg477mHardware.readRgbEnabled(this)
-        val rgbBtn = makeActionBtn("RGB LEDs: ${if (rgbOnInit) "ON" else "OFF"}", if (rgbOnInit) "#6D28D9" else "#1F2937") {}
-        rgbBtn.setOnClickListener {
-            val next = !Rg477mHardware.readRgbEnabled(this)
-            if (Rg477mHardware.writeRgbEnabled(this, next)) {
-                rgbBtn.text = "RGB LEDs: ${if (next) "ON" else "OFF"}"
-                styleBtn(rgbBtn, if (next) "#6D28D9" else "#1F2937")
-                toast("RGB LEDs: ${if (next) "ON" else "OFF"}")
-            } else {
-                toast("Grant 'Modify System Settings' in Portal Retro")
-            }
+        // Native Anbernic Panel (guarantees hardware RGB LED / fan control)
+        val rgbNativeBtn = makeBtn(
+            "RGB / ANBERNIC PANEL",
+            surfaceSel, textCol, pal.accents[1].toArgb(), pal.accents[1].toArgb(), r, tf,
+        ) {
+            hidePanel()
+            Rg477mHardware.openAnbernicControlCenter(this)
         }
-        buttonsCol.addView(rgbBtn, btnLp())
+        buttonsCol.addView(rgbNativeBtn, btnLp())
 
         // Save State / Load State (RetroArch UDP)
         val stateRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val saveBtn = makeActionBtn("Save State", "#065F46") {
+        val saveBtn = makeBtn("SAVE", surface, textCol, pal.accents[2].toArgb(), pal.accents[2].toArgb(), r, tf) {
             scope.launch {
                 val ok = RetroArchUdp.saveState()
                 toast(if (ok) "Save State sent (RetroArch)" else "RetroArch UDP unreachable")
             }
         }
-        val loadBtn = makeActionBtn("Load State", "#1E40AF") {
+        val loadBtn = makeBtn("LOAD", surface, textCol, accent, accent, r, tf) {
             scope.launch {
                 val ok = RetroArchUdp.loadState()
                 toast(if (ok) "Load State sent (RetroArch)" else "RetroArch UDP unreachable")
@@ -420,28 +481,29 @@ class InGameOverlayService : Service() {
         stateRow.addView(loadBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(4) })
         buttonsCol.addView(stateRow, btnLp())
 
-        // Screenshot (MediaProjection)
-        val shotBtn = makeActionBtn("Screenshot (PNG)", "#374151") {
+        // Screenshot & Record row
+        val mediaRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val shotBtn = makeBtn("SHOT", surface, textCol, pal.dim.toArgb(), pal.dim.toArgb(), r, tf) {
             hidePanel()
             mainHandler.postDelayed({
-                ScreenCaptureHelper.takeScreenshot(this) { _, msg ->
-                    toast(msg)
-                }
+                ScreenCaptureHelper.takeScreenshot(this) { _, msg -> toast(msg) }
             }, 220L)
         }
-        buttonsCol.addView(shotBtn, btnLp())
-
-        // Screen Recording (MediaProjection + MediaRecorder)
-        val recBtn = makeActionBtn(
-            if (ScreenCaptureHelper.isRecording) "■ Stop Recording" else "● Record Video (MP4)",
-            if (ScreenCaptureHelper.isRecording) "#991B1B" else "#374151",
+        val recActive = ScreenCaptureHelper.isRecording
+        val recBtn = makeBtn(
+            if (recActive) "STOP REC" else "REC MP4",
+            if (recActive) pal.accents[0].toArgb() else surface,
+            if (recActive) onAccCol else textCol,
+            if (recActive) pal.accents[0].toArgb() else pal.dim.toArgb(),
+            pal.dim.toArgb(), r, tf,
         ) {}
         recBtn.setOnClickListener {
             if (ScreenCaptureHelper.isRecording) {
                 val (_, msg) = ScreenCaptureHelper.stopRecording()
                 toast(msg)
-                recBtn.text = "● Record Video (MP4)"
-                styleBtn(recBtn, "#374151")
+                recBtn.text = "REC MP4"
+                recBtn.setTextColor(textCol)
+                styleBtn(recBtn, surface, pal.dim.toArgb(), r)
                 updateHudText()
             } else {
                 hidePanel()
@@ -453,16 +515,16 @@ class InGameOverlayService : Service() {
                 }, 200L)
             }
         }
-        buttonsCol.addView(recBtn, btnLp())
+        mediaRow.addView(shotBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(4) })
+        mediaRow.addView(recBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(4) })
+        buttonsCol.addView(mediaRow, btnLp())
 
-        // Close button
-        val closeBtn = makeActionBtn("Close", "#111827") { hidePanel() }
-        buttonsCol.addView(closeBtn, btnLp())
+        // Close
+        buttonsCol.addView(makeBtn("CLOSE", pal.bgTop.toArgb(), subCol, pal.dim.toArgb(), pal.dim.toArgb(), r, tf) { hidePanel() }, btnLp())
 
         val scroll = ScrollView(this).apply { addView(buttonsCol) }
         drawer.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-
-        root.addView(drawer, LinearLayout.LayoutParams(dp(260), LinearLayout.LayoutParams.MATCH_PARENT))
+        root.addView(drawer, LinearLayout.LayoutParams(dp(258), LinearLayout.LayoutParams.MATCH_PARENT))
 
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
@@ -484,23 +546,31 @@ class InGameOverlayService : Service() {
         panelVisible = false
     }
 
-    private fun makeActionBtn(label: String, bgHex: String, onClick: () -> Unit): TextView =
-        TextView(this).apply {
-            text = label
-            setTextColor(Color.WHITE)
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            gravity = Gravity.CENTER
-            setPadding(dp(12), dp(9), dp(12), dp(9))
-            styleBtn(this, bgHex)
-            setOnClickListener { onClick() }
-        }
+    private fun makeBtn(
+        label: String,
+        bgColor: Int,
+        textColor: Int,
+        strokeColor: Int,
+        @Suppress("UNUSED_PARAMETER") fallback: Int,
+        radius: Float,
+        tf: Typeface,
+        onClick: () -> Unit,
+    ): TextView = TextView(this).apply {
+        text = label
+        setTextColor(textColor)
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+        typeface = Typeface.create(tf, Typeface.BOLD)
+        gravity = Gravity.CENTER
+        setPadding(dp(10), dp(9), dp(10), dp(9))
+        styleBtn(this, bgColor, strokeColor, radius)
+        setOnClickListener { onClick() }
+    }
 
-    private fun styleBtn(tv: TextView, bgHex: String) {
+    private fun styleBtn(tv: TextView, bgColor: Int, strokeColor: Int, radius: Float) {
         tv.background = GradientDrawable().apply {
-            cornerRadius = dp(9).toFloat()
-            setColor(Color.parseColor(bgHex))
-            setStroke(dp(1), Color.parseColor("#44FFFFFF"))
+            cornerRadius = radius
+            setColor(bgColor)
+            setStroke(dp(1), withAlpha(strokeColor, 0.55f))
         }
     }
 
