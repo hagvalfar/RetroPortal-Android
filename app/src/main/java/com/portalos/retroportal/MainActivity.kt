@@ -58,6 +58,8 @@ class MainActivity : ComponentActivity() {
     private var autoHideEmpty = mutableStateOf(true)
     private var installedStandaloneIds = mutableStateOf<Set<String>>(emptySet())
     private var recentKeys = mutableStateOf<List<String>>(emptyList())
+    private var playCounts = mutableStateOf<Map<String, Int>>(emptyMap())
+    private var hapticsEnabled = mutableStateOf(true)
     private var installedApps = mutableStateOf<List<InstalledApp>>(emptyList())
     private var iconPacks = mutableStateOf<List<IconPackInfo>>(emptyList())
     private var activeIconPackPkg = mutableStateOf<String?>(null)
@@ -118,6 +120,8 @@ class MainActivity : ComponentActivity() {
         autoHideEmpty.value = prefs.getBoolean("auto_hide_empty", true)
         recentKeys.value = prefs.getString("recent_keys", "")
             ?.split('\n')?.filter { it.isNotBlank() } ?: emptyList()
+        hapticsEnabled.value = prefs.getBoolean("haptics_enabled", true)
+        playCounts.value = loadPlayCounts()
 
         val emuMap = mutableMapOf<String, String>()
         for (spec in RetroSystems.all) {
@@ -169,6 +173,14 @@ class MainActivity : ComponentActivity() {
                 autoHideEmpty = autoHideEmpty.value,
                 installedStandaloneIds = installedStandaloneIds.value,
                 recentKeys = recentKeys.value,
+                playCounts = playCounts.value,
+                hapticsEnabled = hapticsEnabled.value,
+                onToggleHaptics = {
+                    val next = !hapticsEnabled.value
+                    hapticsEnabled.value = next
+                    prefs.edit().putBoolean("haptics_enabled", next).apply()
+                    statusMessage.value = "Haptic feedback: ${if (next) "ON" else "OFF"}"
+                },
                 installedApps = installedApps.value,
                 iconPacks = iconPacks.value,
                 activeIconPackPkg = activeIconPackPkg.value,
@@ -399,6 +411,27 @@ class MainActivity : ComponentActivity() {
         val next = (listOf(key) + recentKeys.value.filter { it != key }).take(24)
         recentKeys.value = next
         prefs.edit().putString("recent_keys", next.joinToString("\n")).apply()
+
+        val counts = playCounts.value.toMutableMap()
+        val updated = (counts[key] ?: 0) + 1
+        counts[key] = updated
+        playCounts.value = counts
+        savePlayCounts(counts)
+    }
+
+    private fun loadPlayCounts(): Map<String, Int> {
+        val raw = prefs.getString("play_counts", "") ?: return emptyMap()
+        return raw.lineSequence()
+            .mapNotNull { line ->
+                val idx = line.lastIndexOf('=')
+                if (idx <= 0) null else line.substring(0, idx) to (line.substring(idx + 1).toIntOrNull() ?: 0)
+            }
+            .toMap()
+    }
+
+    private fun savePlayCounts(map: Map<String, Int>) {
+        val encoded = map.entries.joinToString("\n") { "${it.key}=${it.value}" }
+        prefs.edit().putString("play_counts", encoded).apply()
     }
 
     private fun readDeviceStatus(): DeviceStatus {

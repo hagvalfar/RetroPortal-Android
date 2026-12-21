@@ -31,8 +31,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,7 +66,7 @@ enum class PortalTab(val label: String) {
 enum class SystemSection(val title: String, val subtitle: String, val accentIdx: Int) {
     LIBRARY("Library & Storage", "Device-wide scan, ROM folder, cache", 3),
     MEDIA("Covers & Audio", "Boxart scraper, BGM styles, launch sound", 2),
-    THEMES("Themes", "15 original PortalRetro themes", 1),
+    THEMES("Themes", "17 PortalRetro & iiSU themes", 1),
     ICONS("Custom Icon Packs", "Apply Play Store launcher icon packs", 0),
     EMULATORS("Emulators", "ARMSX2 (PS2), Dolphin, Azahar, RetroArch", 3),
     ABOUT("System Info", "RG477M 4:3 • Cache & storage overview", 2),
@@ -94,6 +96,9 @@ fun PortalRetroScreen(
     autoHideEmpty: Boolean,
     installedStandaloneIds: Set<String>,
     recentKeys: List<String>,
+    playCounts: Map<String, Int>,
+    hapticsEnabled: Boolean,
+    onToggleHaptics: () -> Unit,
     installedApps: List<InstalledApp>,
     iconPacks: List<IconPackInfo>,
     activeIconPackPkg: String?,
@@ -134,6 +139,12 @@ fun PortalRetroScreen(
     var activeTab by remember { mutableStateOf(PortalTab.GAMES) }
     var selectedSystem by remember { mutableStateOf<RetroSystemSpec?>(null) }
     var systemSection by remember { mutableStateOf<SystemSection?>(null) }
+    var showGlobalSearch by remember { mutableStateOf(false) }
+    var detailGame by remember { mutableStateOf<Pair<RetroSystemSpec, RetroGame>?>(null) }
+    val haptics = LocalHapticFeedback.current
+    val tick: () -> Unit = {
+        if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    }
 
     var clockText by remember { mutableStateOf(currentClock()) }
     LaunchedEffect(Unit) {
@@ -147,11 +158,25 @@ fun PortalRetroScreen(
     val radius = palette.radiusDp.dp
 
     val handleBack: () -> Unit = {
+        tick()
         when {
+            detailGame != null -> detailGame = null
+            showGlobalSearch -> showGlobalSearch = false
             systemSection != null -> systemSection = null
             selectedSystem != null -> selectedSystem = null
             activeTab != PortalTab.GAMES -> activeTab = PortalTab.GAMES
             else -> Unit // Keep launcher open on root screen
+        }
+    }
+
+    val launchRandomGame: () -> Unit = {
+        val pool = gamesBySystem.entries.flatMap { (sysId, list) ->
+            val spec = RetroSystems.all.firstOrNull { it.id == sysId }
+            if (spec == null) emptyList() else list.map { spec to it }
+        }
+        if (pool.isNotEmpty()) {
+            tick()
+            detailGame = pool.random()
         }
     }
 
@@ -164,7 +189,17 @@ fun PortalRetroScreen(
             .onPreviewKeyEvent { ev ->
                 if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (ev.key) {
+                    Key.ButtonSelect -> {
+                        tick()
+                        showGlobalSearch = !showGlobalSearch
+                        true
+                    }
+                    Key.ButtonR2 -> {
+                        launchRandomGame()
+                        true
+                    }
                     Key.ButtonL1 -> {
+                        tick()
                         val tabs = PortalTab.entries
                         activeTab = tabs[(activeTab.ordinal + tabs.size - 1) % tabs.size]
                         selectedSystem = null
@@ -172,6 +207,7 @@ fun PortalRetroScreen(
                         true
                     }
                     Key.ButtonR1 -> {
+                        tick()
                         val tabs = PortalTab.entries
                         activeTab = tabs[(activeTab.ordinal + 1) % tabs.size]
                         selectedSystem = null
@@ -244,6 +280,29 @@ fun PortalRetroScreen(
                     }
                 }
                 Spacer(Modifier.weight(1f))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(radius))
+                            .background(palette.surface)
+                            .border(1.dp, palette.dim.copy(alpha = 0.35f), RoundedCornerShape(radius))
+                            .clickable { tick(); showGlobalSearch = true }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text("Search", color = palette.sub, fontFamily = fontFamily, fontSize = 12.sp)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(radius))
+                            .background(palette.surface)
+                            .border(1.dp, palette.dim.copy(alpha = 0.35f), RoundedCornerShape(radius))
+                            .clickable(onClick = launchRandomGame)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Text("Random", color = palette.sub, fontFamily = fontFamily, fontSize = 12.sp)
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
                 StatusIndicators(palette, deviceStatus, clockText, fontFamily)
             }
 
@@ -269,7 +328,8 @@ fun PortalRetroScreen(
                         coverPaths = coverPaths,
                         favorites = favorites,
                         recentKeys = recentKeys,
-                        onLaunchGame = onLaunchGame,
+                        playCounts = playCounts,
+                        onLaunchGame = { spec, game -> tick(); onLaunchGame(spec, game) },
                     )
 
                     PortalTab.GAMES -> GamesTab(
@@ -335,6 +395,8 @@ fun PortalRetroScreen(
                         onCycleBgmVolume = onCycleBgmVolume,
                         onNextBgmTrack = onNextBgmTrack,
                         onToggleLaunchJingle = onToggleLaunchJingle,
+                        hapticsEnabled = hapticsEnabled,
+                        onToggleHaptics = onToggleHaptics,
                         onPickRomFolder = onPickRomFolder,
                         onToggleDeviceWideScan = onToggleDeviceWideScan,
                         onRescanRoms = onRescanRoms,
@@ -360,6 +422,8 @@ fun PortalRetroScreen(
                 if (activeTab == PortalTab.GAMES && selectedSystem != null) {
                     Text("Y: Sort", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp)
                 }
+                Text("SELECT: Search", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp)
+                Text("R2: Random", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp)
                 Text("B: Back", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp)
                 Spacer(Modifier.weight(1f))
                 if (!statusMessage.isNullOrBlank()) {
@@ -373,6 +437,53 @@ fun PortalRetroScreen(
                     )
                 }
             }
+        }
+
+        // iiSU-style Global Search Overlay (ROMs + Apps)
+        if (showGlobalSearch) {
+            GlobalSearchOverlay(
+                palette = palette,
+                fontFamily = fontFamily,
+                gamesBySystem = gamesBySystem,
+                installedApps = installedApps,
+                coverPaths = coverPaths,
+                onDismiss = { showGlobalSearch = false },
+                onPickGame = { spec, game ->
+                    tick()
+                    showGlobalSearch = false
+                    detailGame = spec to game
+                },
+                onPickApp = { app ->
+                    tick()
+                    showGlobalSearch = false
+                    onLaunchApp(app)
+                },
+            )
+        }
+
+        // Beacon/iiSU-style Game Detail Quick-Sheet
+        detailGame?.let { (spec, game) ->
+            val isFav = game.key in favorites
+            val plays = playCounts[game.key] ?: 0
+            GameDetailOverlay(
+                palette = palette,
+                fontFamily = fontFamily,
+                spec = spec,
+                game = game,
+                coverPath = coverPaths[game.key],
+                isFavorite = isFav,
+                playCount = plays,
+                onLaunch = {
+                    tick()
+                    detailGame = null
+                    onLaunchGame(spec, game)
+                },
+                onToggleFavorite = {
+                    tick()
+                    onToggleFavorite(game)
+                },
+                onDismiss = { detailGame = null },
+            )
         }
     }
 }
@@ -438,6 +549,7 @@ private fun RecentTab(
     coverPaths: Map<String, String>,
     favorites: Set<String>,
     recentKeys: List<String>,
+    playCounts: Map<String, Int>,
     onLaunchGame: (RetroSystemSpec, RetroGame) -> Unit,
 ) {
     val index = remember(gamesBySystem) {
@@ -463,12 +575,14 @@ private fun RecentTab(
         ) {
             items(ordered) { (spec, game) ->
                 val isFav = game.key in favorites
+                val plays = playCounts[game.key] ?: 0
+                val sub = if (plays > 0) "${spec.name} • Played ${plays}x" else spec.name
                 RetroCard(
                     palette = palette,
                     fontFamily = fontFamily,
                     accent = palette.accents[spec.accentIndex % palette.accents.size],
                     title = if (isFav) "★ ${game.title}" else game.title,
-                    subtitle = spec.name,
+                    subtitle = sub,
                     coverPath = coverPaths[game.key],
                     onClick = { onLaunchGame(spec, game) },
                 )
@@ -772,6 +886,8 @@ private fun SystemTab(
     onCycleBgmVolume: () -> Unit,
     onNextBgmTrack: () -> Unit,
     onToggleLaunchJingle: () -> Unit,
+    hapticsEnabled: Boolean,
+    onToggleHaptics: () -> Unit,
     onPickRomFolder: () -> Unit,
     onToggleDeviceWideScan: () -> Unit,
     onRescanRoms: () -> Unit,
@@ -925,6 +1041,15 @@ private fun SystemTab(
                         title = "Game Launch Sound: ${if (launchJingle) "ON" else "OFF"}",
                         subtitle = "Plays PortalRetro retro_launch.wav when starting a game",
                         onClick = onToggleLaunchJingle,
+                    )
+                }
+                item {
+                    RetroListRow(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        title = "Haptic Feedback: ${if (hapticsEnabled) "ON" else "OFF"}",
+                        subtitle = "Subtle vibration feedback when navigating tabs & launching games (iiSU-style)",
+                        onClick = onToggleHaptics,
                     )
                 }
             }
@@ -1240,6 +1365,197 @@ private fun RetroListRow(
 private fun EmptyHint(palette: PortalThemePalette, fontFamily: FontFamily, text: String) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Text(text, color = palette.dim, fontFamily = fontFamily, fontSize = 15.sp)
+    }
+}
+
+@Composable
+private fun GlobalSearchOverlay(
+    palette: PortalThemePalette,
+    fontFamily: FontFamily,
+    gamesBySystem: Map<String, List<RetroGame>>,
+    installedApps: List<InstalledApp>,
+    coverPaths: Map<String, String>,
+    onDismiss: () -> Unit,
+    onPickGame: (RetroSystemSpec, RetroGame) -> Unit,
+    onPickApp: (InstalledApp) -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    val q = query.trim().lowercase()
+
+    val gameHits = remember(q, gamesBySystem) {
+        if (q.isEmpty()) emptyList()
+        else gamesBySystem.entries.flatMap { (sysId, list) ->
+            val spec = RetroSystems.all.firstOrNull { it.id == sysId } ?: return@flatMap emptyList()
+            list.filter { it.title.lowercase().contains(q) || it.fileName.lowercase().contains(q) }
+                .map { spec to it }
+        }.take(24)
+    }
+    val appHits = remember(q, installedApps) {
+        if (q.isEmpty()) emptyList()
+        else installedApps.filter { it.label.lowercase().contains(q) }.take(8)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.72f))
+            .clickable(onClick = onDismiss)
+            .padding(32.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth(0.86f)
+                .fillMaxHeight(0.85f)
+                .clip(RoundedCornerShape(16.dp))
+                .background(palette.bgTop)
+                .border(2.dp, palette.accents[3], RoundedCornerShape(16.dp))
+                .clickable {}
+                .padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                Text("Global Search (Games & Apps)", color = palette.text, fontFamily = fontFamily, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("B: Close", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onDismiss))
+            }
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                singleLine = true,
+                placeholder = { Text("Type a game or app name...", color = palette.dim, fontFamily = fontFamily) },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = palette.text,
+                    unfocusedTextColor = palette.text,
+                    focusedBorderColor = palette.accents[3],
+                    unfocusedBorderColor = palette.dim.copy(alpha = 0.4f),
+                    focusedContainerColor = palette.surface,
+                    unfocusedContainerColor = palette.surface,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+                if (q.isEmpty()) {
+                    item {
+                        Text("Start typing to search across all systems and installed Android apps.", color = palette.dim, fontFamily = fontFamily, fontSize = 13.sp)
+                    }
+                }
+                itemsIndexed(gameHits, key = { idx, pair -> "gs_${pair.second.key}#$idx" }) { _, (spec, game) ->
+                    RetroListRow(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        title = game.title,
+                        subtitle = "${spec.name} • ${game.fileName}",
+                        coverPath = coverPaths[game.key],
+                        onClick = { onPickGame(spec, game) },
+                    )
+                }
+                items(appHits, key = { "as_${it.packageName}" }) { app ->
+                    RetroListRow(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        title = app.label,
+                        subtitle = "Android App • ${app.packageName}",
+                        onClick = { onPickApp(app) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GameDetailOverlay(
+    palette: PortalThemePalette,
+    fontFamily: FontFamily,
+    spec: RetroSystemSpec,
+    game: RetroGame,
+    coverPath: String?,
+    isFavorite: Boolean,
+    playCount: Int,
+    onLaunch: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val coverBitmap by produceState<Bitmap?>(initialValue = null, key1 = coverPath) {
+        value = if (coverPath != null) {
+            withContext(Dispatchers.IO) { runCatching { BitmapFactory.decodeFile(coverPath) }.getOrNull() }
+        } else null
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.72f))
+            .clickable(onClick = onDismiss)
+            .padding(32.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth(0.78f)
+                .clip(RoundedCornerShape(18.dp))
+                .background(palette.bgTop)
+                .border(2.dp, palette.accents[spec.accentIndex % palette.accents.size], RoundedCornerShape(18.dp))
+                .clickable {}
+                .padding(22.dp),
+            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(160.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(palette.surface),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (coverBitmap != null) {
+                    Image(
+                        bitmap = coverBitmap!!.asImageBitmap(),
+                        contentDescription = game.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Text(spec.shortName, color = palette.accents[spec.accentIndex % palette.accents.size], fontFamily = fontFamily, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(game.title, color = palette.text, fontFamily = fontFamily, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text("${spec.name} • ${game.fileName}", color = palette.sub, fontFamily = fontFamily, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Played: ${playCount}x", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp)
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(palette.accents[3])
+                            .clickable(onClick = onLaunch)
+                            .padding(horizontal = 20.dp, vertical = 10.dp)
+                    ) {
+                        Text("Play", color = palette.onAccent, fontFamily = fontFamily, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(palette.surfaceSelected)
+                            .border(1.dp, palette.dim.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                            .clickable(onClick = onToggleFavorite)
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                    ) {
+                        Text(if (isFavorite) "★ Unfavorite" else "☆ Favorite", color = palette.text, fontFamily = fontFamily, fontSize = 13.sp)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(palette.surface)
+                            .border(1.dp, palette.dim.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
+                            .clickable(onClick = onDismiss)
+                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                    ) {
+                        Text("Close", color = palette.sub, fontFamily = fontFamily, fontSize = 13.sp)
+                    }
+                }
+            }
+        }
     }
 }
 
