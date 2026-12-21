@@ -2,7 +2,7 @@
 
 **Erstellt:** 2026-12-21
 **Version im Code:** `0.2.0` (`versionCode 2`, `app/build.gradle.kts`); die Bugfixes unten sind **noch nicht** als neue Version markiert
-**Letzter Commit:** `74a9e63` auf `main` („Fix game launching, screen capture, overlay controls and focus on handhelds“)
+**Letzte Code-Commits:** `74a9e63` („Fix game launching, screen capture, overlay controls and focus on handhelds“) und `b71819d` („Fix focus restore, stable list keys, RetroArch SAF paths and overlay feedback“), beide auf `main`
 **Lokaler Projektordner:** `/home/jack/Documents/RetroPortal Android` (GitHub `hagvalfar/RetroPortal-Android`)
 **Sprache/Technik:** Kotlin + Jetpack Compose (Material 3, Compose-BOM 2024.12.01, AGP 8.7.3, Kotlin 2.0.21), minSdk 26, targetSdk 35. Ausnahme: das In-Game-Overlay (`overlay/InGameOverlayService.kt`) ist mit klassischen Android-Views gebaut.
 
@@ -16,9 +16,9 @@
 - Keine persönlichen Daten an externe Dienste.
 - `keystore.properties` und `*.keystore` nie committen (beide in `.gitignore`).
 
-**Letzte Anweisung des Nutzers:** „nur in main mergen, alles nur lokal, und schreib ein Handout, was ist dann noch offen?“ Ergebnis: Branch `fix/handheld-bugfixes` per Fast-Forward in `main` gemergt und gelöscht. Nichts gepusht.
+**Letzte Anweisung des Nutzers:** „ja committe, in main mergen und Handout aktualisieren“. Ergebnis: Branch `fix/bug-round-2` (Commit `b71819d` plus dieses Handout) per Fast-Forward in `main` gemergt und gelöscht. Nichts gepusht.
 
-**Vorschlag für den nächsten Schritt:** zuerst die offenen Bugs aus Abschnitt 4.1 (vor allem Theme-Overrides und Fokus-Wiederherstellung), danach das Redesign von Control Center und Overlay (4.4). Der Nutzer hatte für das Redesign eine visuelle Vorschau in 2–3 Themes angeboten bekommen; darauf hat er noch nicht geantwortet.
+**Vorschlag für den nächsten Schritt:** die Gerätetests aus Abschnitt 3 abwarten, dann die Rest-Bugs aus 4.1 (Backup-Ausschluss, WLAN-SSID), danach Performance (4.2) oder das Redesign von Control Center und Overlay (4.4). Der Nutzer hatte für das Redesign eine visuelle Vorschau in 2–3 Themes angeboten bekommen; darauf hat er noch nicht geantwortet.
 
 ---
 
@@ -31,7 +31,7 @@
 - Controller-Gerät: `retrogame_joypad`.
 - RetroArch: `com.retroarch.aarch64`, Config unter `/storage/emulated/0/Android/data/com.retroarch.aarch64/files/retroarch.cfg`. adb (Nutzer `shell`) darf die Datei auflisten, aber nicht lesen.
 
-**Installiert ist der Debug-Build von `74a9e63`.**
+**Installiert ist der Debug-Build von `b71819d`.**
 - Die App auf dem Gerät war schon vorher mit dem Debug-Schlüssel dieses PCs signiert.
 - Das Release-APK (Release-Keystore) lässt sich deshalb nicht drüber installieren: `INSTALL_FAILED_UPDATE_INCOMPATIBLE`.
 - Umstieg auf Release nur mit Deinstallation, dabei gehen Einstellungen, Favoriten, Collections und der ROM-Cache verloren. Nur nach Rückfrage beim Nutzer.
@@ -57,11 +57,11 @@
 | RetroArch-Controller | Start mit dem Extra `CONFIGFILE` = RetroArchs eigene `retroarch.cfg`. Vorher lud RetroArch eine leere Config ohne Controller-Belegung. | ✅ Controller geht |
 | Screenshot/Aufnahme Android 14 | `ScreenCaptureHelper` neu: Einwilligung nur einmal verwendbar, Callback vor `createVirtualDisplay`, **ein** VirtualDisplay pro Projection mit umgeschalteter Surface (ImageReader ↔ MediaRecorder). PNG wird im Hintergrund gespeichert. | ✅ Screenshot geht; Aufnahme vom Nutzer nicht ausdrücklich bestätigt |
 | Freigabe direkt im Overlay | Neue `overlay/CaptureConsentActivity` (unsichtbar, eigene leere `taskAffinity`, damit man danach im Spiel bleibt). SHOT/REC öffnen bei fehlender Freigabe den System-Dialog; danach löst `ACTION_CAPTURE_GRANTED` im Service die Aufnahme aus. Der Screenshot aus dem Control Center läuft über `InGameOverlayService.screenshot()`, weil Android einen mediaProjection-FGS verlangt. Ist das Overlay aus, beendet sich der Service nach dem Screenshot wieder (auf Android 14 kommt dann jedes Mal der Dialog). | ✅ |
-| Overlay mit Controller | Buttons fokussierbar, 3-dp-Fokusrahmen in Theme-Textfarbe plus Zoom, A löst aus, B/Back schließt, Nintendo-Tausch (`swap_buttons`) beachtet. Edge-Handle und HUD nur, wenn `overlay_enabled`. | offen |
+| Overlay mit Controller | Buttons fokussierbar, 3-dp-Fokusrahmen in Theme-Textfarbe plus Zoom, A löst aus, B/Back schließt, Nintendo-Tausch (`swap_buttons`) beachtet. Edge-Handle und HUD nur, wenn `overlay_enabled`. | ✅ per Hotkey |
 | Overlay-Fokus in Compose | `Modifier.overlayFocusTrap(requester)` in `PortalRetroScreen.kt`: setzt den Startfokus (Detail → Play, Control Center → WLAN-Kachel, Suche → Textfeld) und hält den D-Pad-Fokus im Overlay (`focusProperties { exit = Cancel }` + `focusGroup`). Der globale Fokus-Reset pausiert, solange ein Overlay offen ist. | ✅ |
 | A wirkte nicht auf „Play“ | Ursache: doppelte Fokus-Ziele `.focusable().clickable()`; `requestFocus` traf das äußere, A kommt nur beim inneren `clickable` an. In `FocusableChip`, `QsWideTile` und `QsLabelTile` das `.focusable()` entfernt. Der Fokusrahmen auf Akzent-Chips nutzt jetzt die Textfarbe (vorher unsichtbar). | ✅ |
 | Overlays übereinander | START/SELECT schließen das Detail-Fenster, R2 schließt Control Center und Suche. | ✅ |
-| Setup-Wizard | Der Root-Key-Handler ignoriert Tasten während des Onboardings; B/Back geht einen Schritt zurück (mit Nintendo-Tausch); auf Schritt 0 passiert nichts mehr. | offen |
+| Setup-Wizard | Der Root-Key-Handler ignoriert Tasten während des Onboardings; B/Back geht einen Schritt zurück (mit Nintendo-Tausch); auf Schritt 0 passiert nichts mehr. | ✅ |
 | Root-Check | Nur einmal pro App-Start, auf IO, Ergebnis gecacht (`Rg477mHardware.isDeviceRooted`). Keine „Root detected“-Meldung mehr bei jedem `onResume`. | – |
 | Signier-Passwort | aus `build.gradle.kts` nach `keystore.properties` verschoben | ✅ Release-Build signiert korrekt |
 
@@ -71,22 +71,52 @@
   - Input → RetroPad Binds → Port 1 Controls neu belegen;
   - danach Configuration File → Save Current Configuration.
   - Ob er das gemacht hat, ist offen.
-- **Hotkey L3+R3:** Die Bedienungshilfe „Portal Retro In-Game Hotkey“ war auf dem Gerät **nicht aktiviert** (`enabled_accessibility_services` = null). Ohne sie öffnet nur der Wisch-Griff am rechten Rand das Overlay.
+- **Hotkey L3+R3:** braucht die Bedienungshilfe „Portal Retro In-Game Hotkey“. Der Nutzer hat sie aktiviert und den Hotkey erfolgreich getestet.
+- Vom Nutzer außerdem bestätigt: Aufnahme (REC → STOP), Standalone-Emulator aus dem geräteweiten Scan.
+
+## 2b. Erledigt in Runde 2 (`b71819d`, Bugs aus 4.1)
+
+| Bug (4.1) | Was | Gerätetest |
+|---|---|---|
+| 1 Theme-Overrides | Alle Tabs, Overlays und der Wizard bekommen `effPalette` statt `palette`. | nur Build |
+| 2 Fokus-Verlust | `Modifier.restorableFocus()` an allen Kacheln merkt sich die zuletzt fokussierte Kachel (`LocalLastFocusedTile`). Beim Öffnen eines Overlays wird sie in `FocusMemo.restoreTarget` gesichert (Compose fokussiert beim Schließen sonst automatisch die erste Kachel und überschreibt den Merker). Nach dem Schließen ohne Navigationswechsel wird sie wieder fokussiert, sonst wie bisher das erste Element. | ✅ Home und 3DS-Raster, A geht danach |
+| 3 doppelte Fokus-Ziele | Alle 15 restlichen `.focusable()` vor `.clickable` entfernt. Nebenwirkung: Im Touch-Modus ist anfangs nichts markiert; der erste D-Pad-Druck markiert das erste Element. | ✅ |
+| 4 Lazy-Keys | Keys ohne Index; doppelte ROMs werden in `RomScanner.scanRoot` und `RomCache` per `distinctBy { it.uri }` entfernt (sonst Absturz durch doppelte Keys). | ✅ rendert |
+| 5 Tab-Wechsel | gemeinsame Lambda `navigateToTab(tab)` für Header-Klick und L1/R1 | ✅ |
+| 6 `key()` in `forEach` | Collection-Pills und beide Theme-Raster | nur Build |
+| 7 RetroArch + SAF | `retroArchRomArg` rechnet `com.android.externalstorage.documents`-URIs per `DocumentsContract.getDocumentId` in Pfade um („primary:“ → interner Speicher, sonst `/storage/<Volume>/…`). | offen |
+| 8 UDP Save/Load | `RetroArchUdp.sendWhenRunning` fragt erst `GET_STATUS` (500 ms Timeout). Ergebnis `SENT` / `NO_CONTENT` („no game running“) / `UNREACHABLE` (Hinweis auf Settings → Network → Network Commands). | offen |
+| 9 Scaling | Im Framework (`/system_ext/framework/mediatek-framework.jar`) kommen für `switch_resolution_by_mode` nur „Default“ und „Performance“ vor. `SCALING_MODES` entsprechend; Button heißt „RESOLUTION“. Ein alter Wert (Fit 4:3/Stretch) springt beim nächsten Druck auf Default. | offen |
+| 10 Overlay | `MainActivity.refreshOverlayTheme()` startet den Service bei Theme-, Store-Theme- und Radius-Wechsel neu an (Handle/HUD übernehmen das Theme sofort). HUD-Palette wird gecacht statt jede Sekunde gelesen; `String.format(Locale.US, …)`. | offen |
+| 11 RA-Key (Feld) | beide Eingabefelder mit `PasswordVisualTransformation` | offen |
+| 12 Lautstärke | Control Center fragt die Lautstärke alle 400 ms ab, folgt also den Hardware-Tasten. | offen |
+
+Die Debug-Logs `RPFOCUS` sind wieder entfernt.
+
+**Zwischenfall beim Testen:** Ein A-Druck per adb hat die auf Home angepinnte App ARMSX2 (`come.nanodata.armsx2`) gestartet; sie wurde per `am force-stop` beendet. Seitdem vor jedem A-Druck einen Screenshot prüfen.
 
 ---
 
 ## 3. Bitte noch auf dem Gerät testen
-- Aufnahme im Overlay: REC → STOP. Die Datei muss unter `Movies/RetroPortal/` liegen.
-- Zwei Screenshots nacheinander, danach eine Aufnahme (prüft das wiederverwendete VirtualDisplay).
-- Overlay per Hotkey öffnen (erst die Bedienungshilfe aktivieren): Startfokus, D-Pad, A, B.
-- Spiel mit einem Standalone-Emulator aus dem geräteweiten Scan (PPSSPP, DuckStation, Dolphin …): Wird die ROM über `content://` geladen?
-- Setup-Wizard (Settings → System Info → erneut starten): B geht zurück, auf Schritt 0 passiert nichts.
+Die Tests aus Runde 1 (Aufnahme, Hotkey, Wizard, Standalone-Emulator) sind bestätigt. Offen aus Runde 2:
+- Save/Load im Overlay mit eingeschalteten Network Commands in RetroArch, einmal mit und einmal ohne laufendes Spiel (Meldung prüfen).
+- Spiel aus einem per SAF gewählten Ordner über RetroArch starten.
+- Theme oder Ecken wechseln, während das Overlay läuft: Edge-Handle und HUD übernehmen die Farben sofort.
+- Ecken/Scanlines in Games, Settings, Detail und Suche sichtbar.
+- RESOLUTION-Button im Overlay: wechselt zwischen Default und Performance.
+- RA-Key-Feld maskiert; Lautstärke im Control Center folgt den Hardware-Tasten.
 
 ---
 
 ## 4. Offen
 
-### 4.1 Bugs (Priorität hoch)
+### 4.1 Bugs
+**Noch offen:**
+- **RA-API-Key in Backups:** `allowBackup="true"` sichert die SharedPreferences mit dem Key. Lösung: `dataExtractionRules`/`fullBackupContent`, die die Prefs-Datei ausschließen (dann fehlen allerdings alle Einstellungen im Backup) oder den Key in eine eigene, ausgeschlossene Prefs-Datei verschieben.
+- **WLAN-SSID** braucht die Standort-Berechtigung und zeigt daher meist nur „On“.
+- Unter Android 14 kommt nach jedem Neustart des Overlay-Service erneut der Dialog zur Bildschirmaufnahme (Systemverhalten, nicht behebbar).
+
+**Erledigt in `b71819d` (siehe 2b), ursprüngliche Liste zur Referenz:**
 1. **Theme-Overrides (Ecken, Scanlines) gelten nur teilweise.** `effPalette` geht nur an Home, Header und Control Center. Games, Collections, Apps, Settings, Suche, Detail und Wizard bekommen die rohe `palette` (`PortalRetroScreen.kt`, Aufrufe um Zeile 531–840). Lösung: `effPalette` überall übergeben, besser `LocalPortalPalette` als CompositionLocal.
 2. **Fokus geht nach jeder Navigation verloren.** Der `LaunchedEffect` um Zeile 243 setzt den Fokus auf das erste Element, auch nach dem Schließen des Detail-Fensters. In langen Listen landet man wieder oben. Lösung: `focusRestorer()` und hochgezogener `LazyGridState`; den Startfokus nur beim ersten Betreten setzen.
 3. **Restliche `.focusable().clickable()`-Paare** (ca. 15, z. B. `SystemTileCard`, `SettingsTileCard`, `GameTileCard`, `AppTileCard`, Collection-Pills). Gleiches Risiko wie beim Play-Bug, sobald man dort Fokus per Code setzt. Lösung: gemeinsamer `Modifier.portalFocusTile()`.
