@@ -2,7 +2,7 @@
 
 **Erstellt:** 2026-12-21
 **Version im Code:** `0.2.0` (`versionCode 2`, `app/build.gradle.kts`); die Bugfixes unten sind **noch nicht** als neue Version markiert
-**Letzte Code-Commits:** `74a9e63` („Fix game launching, screen capture, overlay controls and focus on handhelds“) und `b71819d` („Fix focus restore, stable list keys, RetroArch SAF paths and overlay feedback“), beide auf `main`
+**Letzte Code-Commits:** `74a9e63` („Fix game launching, screen capture, overlay controls and focus on handhelds“) `b71819d` („Fix focus restore, stable list keys, RetroArch SAF paths and overlay feedback“) und `c7dfb2f` („Redesign control center and in-game overlay to match the themes“), alle auf `main`
 **Lokaler Projektordner:** `/home/jack/Documents/RetroPortal Android` (GitHub `hagvalfar/RetroPortal-Android`)
 **Sprache/Technik:** Kotlin + Jetpack Compose (Material 3, Compose-BOM 2024.12.01, AGP 8.7.3, Kotlin 2.0.21), minSdk 26, targetSdk 35. Ausnahme: das In-Game-Overlay (`overlay/InGameOverlayService.kt`) ist mit klassischen Android-Views gebaut.
 
@@ -16,9 +16,9 @@
 - Keine persönlichen Daten an externe Dienste.
 - `keystore.properties` und `*.keystore` nie committen (beide in `.gitignore`).
 
-**Letzte Anweisung des Nutzers:** „ja committe, in main mergen und Handout aktualisieren“. Ergebnis: Branch `fix/bug-round-2` (Commit `b71819d` plus dieses Handout) per Fast-Forward in `main` gemergt und gelöscht. Nichts gepusht.
+**Letzte Anweisung des Nutzers:** „ja committe, in main mergen und Handout aktualisieren“. Ergebnis: Branch `feat/cc-overlay-redesign` (Commit `c7dfb2f` plus dieses Handout) per Fast-Forward in `main` gemergt und gelöscht. Nichts gepusht.
 
-**Vorschlag für den nächsten Schritt:** die Gerätetests aus Abschnitt 3 abwarten, dann die Rest-Bugs aus 4.1 (Backup-Ausschluss, WLAN-SSID), danach Performance (4.2) oder das Redesign von Control Center und Overlay (4.4). Der Nutzer hatte für das Redesign eine visuelle Vorschau in 2–3 Themes angeboten bekommen; darauf hat er noch nicht geantwortet.
+**Vorschlag für den nächsten Schritt:** Rückmeldung des Nutzers zum Redesign (2c) und die Gerätetests aus Abschnitt 3 abwarten, dann die Rest-Bugs aus 4.1 (Backup-Ausschluss, WLAN-SSID), danach Performance (4.2) oder Architektur (4.3).
 
 ---
 
@@ -31,7 +31,7 @@
 - Controller-Gerät: `retrogame_joypad`.
 - RetroArch: `com.retroarch.aarch64`, Config unter `/storage/emulated/0/Android/data/com.retroarch.aarch64/files/retroarch.cfg`. adb (Nutzer `shell`) darf die Datei auflisten, aber nicht lesen.
 
-**Installiert ist der Debug-Build von `b71819d`.**
+**Installiert ist der Debug-Build von `c7dfb2f`.**
 - Die App auf dem Gerät war schon vorher mit dem Debug-Schlüssel dieses PCs signiert.
 - Das Release-APK (Release-Keystore) lässt sich deshalb nicht drüber installieren: `INSTALL_FAILED_UPDATE_INCOMPATIBLE`.
 - Umstieg auf Release nur mit Deinstallation, dabei gehen Einstellungen, Favoriten, Collections und der ROM-Cache verloren. Nur nach Rückfrage beim Nutzer.
@@ -97,6 +97,26 @@ Die Debug-Logs `RPFOCUS` sind wieder entfernt.
 
 ---
 
+## 2c. Erledigt in Runde 3 (`c7dfb2f`, Redesign aus 4.4)
+
+**Control Center** – neue Datei `ui/screens/ControlCenter.kt` (das alte `QuickSettingsOverlay`, `QsWideTile`, `QsLabelTile` und `QsPillSlider` sind aus `PortalRetroScreen.kt` entfernt; `HintPill`, `StatusIndicators` und `overlayFocusTrap` sind dafür `internal`):
+- Zwei Spalten ab 600 dp Breite (links Kacheln in Gruppen Connect `accents[3]` / Device `accents[2]` / Portal `accents[1]`, rechts Helligkeit/Lautstärke, Musik `accents[0]`, Live-Werte), darunter eine scrollbare Spalte.
+- Gemeinsame Design-Bausteine in derselben Datei: `PixelStepShape` (gestufte Ecken), `PortalThemePalette.cardShape()`, `onColor(bg)` und `focusRingOn(bg)` (Kontrast nach WCAG statt festem `onAccent`), `Modifier.scanlineOverlay()`.
+- Header mit `Build.MODEL`, Theme-Name, Uhr/Akku/WLAN; Fußzeile mit Tastenhinweisen (A/B-Tausch beachtet).
+- `CcSlider`: eigener Regler, D-Pad links/rechts rastet auf 10-%-Schritte; am Ende der Skala wird die Taste nicht verbraucht, der Fokus wandert weiter. Pixel-Themes: 10 Blöcke.
+- Musik-Karte mit Tracktitel (`BgmPlayer.currentTrackTitle`, als Lambda `bgmTrackTitle` durchgereicht) und Play/Pause/Weiter. „Sys“ ist jetzt die Kachel „Android Settings“.
+- Live-Werte (Lautstärke, Track, Temperatur, RAM, Hz) werden alle 400 ms bzw. 2 s abgefragt, Sensoren auf IO.
+- Neue Icons: `ic_ui_play`, `ic_ui_pause`, `ic_ui_next`, `ic_ui_settings`.
+
+**In-Game-Overlay** (`InGameOverlayService.kt`, weiterhin Views – bewusst **nicht** auf Compose umgestellt, weil die Controller-Bedienung dort frisch repariert und getestet war):
+- `CardDrawable` (abgerundet oder gestufte Pixel-Ecken, je Ecke wählbar, optionaler Akzentbalken oben), `ScanlineDrawable` als Foreground, Schrift Pixelify Sans über `ResourcesCompat.getFont` bei Pixel-Themes.
+- Kachelraster mit 2 Spalten (`OvTile`, `makeTile`, `tileGrid`), Gruppen System / RetroArch / Capture; Header mit Uhr und Live-Werten (`panelTick`, jede Sekunde).
+- Einschieben von rechts (200 ms) und Scrim bis Alpha 150; `clipChildren = false`, damit der Fokusrahmen nicht abgeschnitten wird.
+- HUD farbcodiert (Temperatur ≥ 40 °C `accents[1]`, ≥ 45 °C `accents[0]`, RAM ≥ 85 % `accents[0]`). Die HUD-Kachel schaltet aus → oben links → oben rechts → unten links → unten rechts → aus; Pref `overlay_hud_corner`.
+- Edge-Handle blendet nach 4 s auf 30 % aus (`wakeHandle()`, bei Berührung und nach dem Schließen wieder voll).
+
+**Gerätetest:** Control Center und Overlay im Theme Portal und Pixel 16 per Screenshot geprüft; D-Pad-Navigation, Regler-Schritt (67 → 70 %), Overlay-Öffnen über die Kachel, HUD-Ecken. Keine Abstürze. Für den Test wurde das Theme kurz per `run-as … sed` auf `pixel` gestellt und wieder auf `portal` zurückgesetzt, die Helligkeit auf 171 (≈ 67 %) zurückgesetzt.
+
 ## 3. Bitte noch auf dem Gerät testen
 Die Tests aus Runde 1 (Aufnahme, Hotkey, Wizard, Standalone-Emulator) sind bestätigt. Offen aus Runde 2:
 - Save/Load im Overlay mit eingeschalteten Network Commands in RetroArch, einmal mit und einmal ohne laufendes Spiel (Meldung prüfen).
@@ -105,6 +125,12 @@ Die Tests aus Runde 1 (Aufnahme, Hotkey, Wizard, Standalone-Emulator) sind best�
 - Ecken/Scanlines in Games, Settings, Detail und Suche sichtbar.
 - RESOLUTION-Button im Overlay: wechselt zwischen Default und Performance.
 - RA-Key-Feld maskiert; Lautstärke im Control Center folgt den Hardware-Tasten.
+
+Aus Runde 3 (Redesign):
+- Gesamteindruck von Control Center und Overlay, auch in hellen Themes (Lesbarkeit der Kacheltexte).
+- Edge-Handle blendet im Spiel nach 4 s aus und wird bei Berührung wieder voll sichtbar.
+- Musik: Play/Pause/Weiter, Tracktitel wechselt.
+- Overlay im laufenden Spiel per Hotkey: Startfokus auf HUD, D-Pad, A, B.
 
 ---
 
@@ -153,24 +179,11 @@ Die Tests aus Runde 1 (Aufnahme, Hotkey, Wizard, Standalone-Emulator) sind best�
 - Strings nach `strings.xml` mit deutscher Übersetzung; momentan ist alles fest Englisch, und `nameDe` der Paletten wird nicht genutzt.
 - Version aus `BuildConfig.VERSION_NAME` statt fest „0.2.0“ (2 Stellen); das ungenutzte `HeaderPill` entfernen.
 
-### 4.4 Design: Control Center und Overlay (Wunsch des Nutzers, noch nicht begonnen)
-**Control Center** (`QuickSettingsOverlay`, ca. Zeile 3880 ff.):
-- Im Querformat zwei Spalten: links die Kachel-Gruppen, rechts Slider, Musik-Player und Geräte-Info.
-  - Momentan ist es eine Spalte von ~470 dp ohne Scroll, auf 16:9-Handys wird sie abgeschnitten.
-- Gruppen auf die 4 Akzentfarben verteilen statt überall `accents[3]`.
-  - Die Textfarbe auf Akzent per Luminanz berechnen; ein festes `onAccent` reicht nicht: bei „Mega Black“ wäre `accents[2]` `#B8B8B8` mit weißem Text kaum lesbar.
-- Header mit Uhr, Akku, WLAN und Gerätename; Button-Hinweise (Ⓑ Schließen) statt „Close“.
-- Pixel-Themes mit gestuften Pixel-Rahmen, Scanlines auch über dem Panel.
-- Animation: von oben einschieben, Scrim einblenden.
-- Slider: sichtbarer Fokusrahmen, D-Pad in 10-%-Schritten.
-- Musik-Player mit Tracktitel und ⏯/⏭ statt „Off/Sys“; einheitliche Schreibweise.
-
-**In-Game-Overlay:**
-- Am besten auf Compose umstellen (`ComposeView` im Service mit Lifecycle- und SavedStateRegistry-Owner). Dann teilt es die Bausteine und die Schrift PixelifySans mit dem Control Center; momentan bekommen Pixel-Themes nur `MONOSPACE`.
-- Header mit Live-Werten (Hz, RAM, Temperatur, Akku, Uhr) statt „Theme: X“.
-- Raster mit 2 Spalten, Einschieben von rechts, Scrim und Scanlines aus der Palette.
-- HUD farbcodiert (z. B. Temperatur > 45 °C in `accents[0]`), Ecke wählbar.
-- Edge-Handle nach einigen Sekunden auf ~25 % Deckkraft ausblenden.
+### 4.4 Design: Control Center und Overlay
+Umgesetzt in `c7dfb2f` (siehe 2c). Offen bzw. mögliche nächste Schritte:
+- Overlay doch noch auf Compose umstellen (`ComposeView` im Service mit Lifecycle- und SavedStateRegistry-Owner), damit es die Bausteine aus `ControlCenter.kt` direkt teilt. Nur mit sorgfältigem Test der Controller-Bedienung.
+- Exit-Animation (momentan schließen beide Panels sofort; beim Overlay bewusst, damit Screenshots das Panel nicht mehr erfassen).
+- Die Bausteine (`cardShape`, `onColor`, `scanlineOverlay`) auch in den Tabs nutzen, z. B. gestufte Ecken bei Pixel-Themes überall.
 
 ### 4.5 Vor einem Release
 - `versionCode`/`versionName` erhöhen (z. B. 3 / `0.2.1`), README-Features und Version anpassen.
