@@ -73,8 +73,9 @@ object RomScanner {
                     scanSafDir(sysDir, spec, depth = 0, out = games)
                 }
                 if (games.isNotEmpty()) {
-                    games.sortBy { it.title.lowercase() }
-                    results[spec.id] = games
+                    // Folder aliases of one system (e.g. "GB" and "gb") can resolve to the same
+                    // directory; duplicates would also break the UI's lazy-list keys.
+                    results[spec.id] = games.distinctBy { it.uri }.sortedBy { it.title.lowercase() }.toMutableList()
                 }
             }
             results

@@ -14,7 +14,8 @@ import android.view.WindowManager
  * Uses the device's verified Settings.System keys (no root required — only WRITE_SETTINGS):
  *   - cpu_mode (0 = Normal/Eco, 1 = High/Balanced, 2 = Max/Turbo)
  *   - fan_mode (0 = Off/Auto, 1 = Low, 2 = High, 3 = Max)
- *   - switch_resolution_by_mode (Default / Performance / Native)
+ *   - switch_resolution_by_mode (Default / Performance — the only values found in the device's
+ *     mediatek-framework.jar; it switches render resolution by power mode, it is not aspect scaling)
  */
 object Rg477mHardware {
     const val KEY_CPU_MODE = "cpu_mode"
@@ -28,7 +29,11 @@ object Rg477mHardware {
 
     val CPU_MODES = listOf(0 to "Eco", 1 to "Balanced", 2 to "Turbo")
     val FAN_MODES = listOf(0 to "Auto", 1 to "Low", 2 to "High", 3 to "Max")
-    val SCALING_MODES = listOf("Default", "Fit 4:3", "Stretch")
+    /**
+     * Values for [KEY_SCALING_MODE]. Earlier builds wrote "Fit 4:3"/"Stretch", which the firmware
+     * doesn't know; such a value is not in this list, so cycling resets it to "Default".
+     */
+    val SCALING_MODES = listOf("Default", "Performance")
     val RGB_EFFECTS = listOf(
         0 to "Off / Static",
         1 to "Breathing",

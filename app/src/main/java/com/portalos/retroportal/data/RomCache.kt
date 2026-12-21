@@ -35,7 +35,7 @@ object RomCache {
                         list.add(RetroGame(title, sysId, Uri.parse(uriStr), fileName))
                     }
                 }
-                if (list.isNotEmpty()) out[sysId] = list
+                if (list.isNotEmpty()) out[sysId] = list.distinctBy { it.uri }
             }
             out
         }.getOrDefault(emptyMap())

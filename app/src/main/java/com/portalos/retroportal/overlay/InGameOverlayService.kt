@@ -110,6 +110,9 @@ class InGameOverlayService : Service() {
     private var hudEnabled = false
     private var panelVisible = false
     private var focusRingColor = Color.WHITE
+    // Cached for the once-per-second HUD refresh; updated whenever the HUD is (re)created.
+    private var hudPalette: PortalThemePalette? = null
+    private val hasAnbernic by lazy { Rg477mHardware.hasAnbernicHardware(this) }
 
     /** The overlay UI (edge handle, HUD) only appears when the user turned the overlay on. */
     private fun overlayUiEnabled(): Boolean =
@@ -308,7 +311,7 @@ class InGameOverlayService : Service() {
             updateHudText()
             return
         }
-        val pal = activePalette()
+        val pal = activePalette().also { hudPalette = it }
         val r = if (pal.pixel) 0f else dp(pal.radiusDp.toInt().coerceIn(4, 10)).toFloat()
         val tv = TextView(this).apply {
             setTextColor(pal.text.toArgb())
@@ -350,14 +353,13 @@ class InGameOverlayService : Service() {
 
     private fun updateHudText() {
         val tv = hudView ?: return
-        val pal = activePalette()
+        val pal = hudPalette ?: activePalette().also { hudPalette = it }
         val hz = Rg477mHardware.readRefreshRateHz(this)
         val ram = Rg477mHardware.readRamUsagePercent(this)
         val temp = Rg477mHardware.readBatteryTempC(this)
-        val hasAnbernic = Rg477mHardware.hasAnbernicHardware(this)
         val cpuPart = if (hasAnbernic) "  •  ${Rg477mHardware.cpuLabel(Rg477mHardware.readCpuMode(this))}" else ""
         val rec = if (ScreenCaptureHelper.isRecording) "  [REC]" else ""
-        tv.text = "${hz}Hz  •  RAM ${ram}%  •  ${String.format("%.1f", temp)}°C$cpuPart$rec"
+        tv.text = "${hz}Hz  •  RAM ${ram}%  •  ${String.format(java.util.Locale.US, "%.1f", temp)}°C$cpuPart$rec"
         tv.setTextColor(if (ScreenCaptureHelper.isRecording) pal.accents[0].toArgb() else pal.text.toArgb())
     }
 
@@ -515,7 +517,7 @@ class InGameOverlayService : Service() {
             buttonsCol.addView(fanBtn, btnLp())
 
             val scaleBtn = makeBtn(
-                "SCALE: ${Rg477mHardware.readScalingMode(this)}",
+                "RESOLUTION: ${Rg477mHardware.readScalingMode(this)}",
                 surface, textCol, pal.dim.toArgb(), pal.dim.toArgb(), r, tf,
                 R.drawable.ic_ui_scale,
             ) {}
@@ -525,8 +527,8 @@ class InGameOverlayService : Service() {
                 val idx = modes.indexOf(cur)
                 val next = modes[(idx + 1) % modes.size]
                 if (Rg477mHardware.writeScalingMode(this, next)) {
-                    scaleBtn.text = "SCALE: $next"
-                    toast("Scaling: $next")
+                    scaleBtn.text = "RESOLUTION: $next"
+                    toast("Resolution mode: $next")
                 } else {
                     toast("Grant 'Modify system settings' in Settings")
                 }
@@ -551,14 +553,12 @@ class InGameOverlayService : Service() {
         val stateRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val saveBtn = makeBtn("SAVE", surface, textCol, pal.accents[2].toArgb(), pal.accents[2].toArgb(), r, tf, R.drawable.ic_ui_save, centered = true) {
             scope.launch {
-                val ok = RetroArchUdp.saveState()
-                toast(if (ok) "Save State sent (RetroArch)" else "RetroArch UDP unreachable")
+                toast(retroArchMessage(RetroArchUdp.saveState(), "Save State"))
             }
         }
         val loadBtn = makeBtn("LOAD", surface, textCol, accent, accent, r, tf, R.drawable.ic_ui_load, centered = true) {
             scope.launch {
-                val ok = RetroArchUdp.loadState()
-                toast(if (ok) "Load State sent (RetroArch)" else "RetroArch UDP unreachable")
+                toast(retroArchMessage(RetroArchUdp.loadState(), "Load State"))
             }
         }
         stateRow.addView(saveBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(4) })
@@ -629,6 +629,13 @@ class InGameOverlayService : Service() {
             // Works when opened by hotkey (non-touch mode); after a touch swipe the first D-pad press focuses.
             root.post { firstButton?.requestFocus() }
         }
+    }
+
+    private fun retroArchMessage(result: RetroArchUdp.Result, action: String): String = when (result) {
+        RetroArchUdp.Result.SENT -> "$action sent to RetroArch"
+        RetroArchUdp.Result.NO_CONTENT -> "$action: no game running in RetroArch"
+        RetroArchUdp.Result.UNREACHABLE ->
+            "RetroArch not reachable — enable Settings → Network → Network Commands in RetroArch"
     }
 
     private fun doScreenshot() {

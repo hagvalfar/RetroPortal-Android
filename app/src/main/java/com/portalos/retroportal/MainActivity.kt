@@ -421,6 +421,7 @@ class MainActivity : ComponentActivity() {
                 onSelectTheme = { theme: PortalThemePalette ->
                     activeTheme.value = theme
                     prefs.edit().putString("theme_id", theme.id).apply()
+                    refreshOverlayTheme()
                     statusMessage.value = "Theme: ${theme.nameEn}"
                 },
                 installedStoreThemes = installedStoreThemes.value,
@@ -432,6 +433,7 @@ class MainActivity : ComponentActivity() {
                     val t = PortalThemes.byId(themeId)
                     activeTheme.value = t
                     prefs.edit().putString("theme_id", t.id).apply()
+                    refreshOverlayTheme()
                     statusMessage.value = "Installed & applied: ${t.nameEn}"
                 },
                 homeLayout = homeLayout.value,
@@ -480,6 +482,7 @@ class MainActivity : ComponentActivity() {
                     val next = opts[(idx + 1) % opts.size]
                     radiusOverride.floatValue = next
                     prefs.edit().putFloat("radius_override", next).apply()
+                    refreshOverlayTheme()
                 },
                 onToggleGameView = {
                     val next = !gameGridView.value
@@ -746,6 +749,12 @@ class MainActivity : ComponentActivity() {
         if (deviceWideScan.value && granted && !wasGranted) {
             scanLibrary()
         }
+    }
+
+    /** The overlay's edge handle and HUD are drawn once; rebuild them so a new theme shows right away. */
+    private fun refreshOverlayTheme() {
+        // ACTION_START re-creates the edge handle and HUD with the current palette.
+        if (overlayEnabled.value && InGameOverlayService.isRunning) InGameOverlayService.start(this)
     }
 
     /**

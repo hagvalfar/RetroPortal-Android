@@ -33,6 +33,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.foundation.focusGroup
@@ -244,6 +247,10 @@ fun PortalRetroScreen(
     var showQuickSettings by remember { mutableStateOf(false) }
     var detailGame by remember { mutableStateOf<Pair<RetroSystemSpec, RetroGame>?>(null) }
     val focusManager = LocalFocusManager.current
+    // The last focused tile of the screen content (header, tabs) — overlays don't report here.
+    val lastFocusedTile = remember { LastFocusedTile() }
+    // Plain holder (not state): what the previous run of the focus effect saw.
+    val focusMemo = remember { FocusMemo() }
     LaunchedEffect(
         activeTab,
         selectedSystem,
@@ -254,14 +261,30 @@ fun PortalRetroScreen(
         detailGame,
         showOnboarding,
     ) {
-        // Overlays place their own initial focus (see Modifier.overlayFocusTrap); moving focus to
-        // "Next" here would land on a tile behind the overlay.
         val overlayOpen = showQuickSettings || showGlobalSearch || detailGame != null
-        if (!showOnboarding && !overlayOpen) {
-            delay(60L)
-            focusManager.clearFocus(force = true)
-            focusManager.moveFocus(FocusDirection.Next)
+        val nav = listOf(activeTab, selectedSystem, systemSection, showAndroidGames)
+        val navChanged = nav != focusMemo.nav
+        val overlayWasOpen = focusMemo.overlayOpen
+        focusMemo.nav = nav
+        focusMemo.overlayOpen = overlayOpen
+        if (showOnboarding) return@LaunchedEffect
+
+        if (overlayOpen) {
+            // Overlays place their own initial focus (Modifier.overlayFocusTrap). Snapshot the tile the
+            // overlay was opened from now: when the overlay closes, Compose briefly moves focus to the
+            // first tile on its own, which would overwrite lastFocusedTile before we restore.
+            if (!overlayWasOpen) focusMemo.restoreTarget = lastFocusedTile.requester
+            return@LaunchedEffect
         }
+        delay(60L)
+        // Closing an overlay without navigating: go back to that tile instead of the first item.
+        if (overlayWasOpen && !navChanged) {
+            // A tile that scrolled out of composition has a detached requester: requestFocus() throws.
+            val restored = focusMemo.restoreTarget?.let { runCatching { it.requestFocus() }.isSuccess } ?: false
+            if (restored) return@LaunchedEffect
+        }
+        focusManager.clearFocus(force = true)
+        focusManager.moveFocus(FocusDirection.Next)
     }
     val haptics = LocalHapticFeedback.current
     val tick: () -> Unit = {
@@ -311,6 +334,18 @@ fun PortalRetroScreen(
         }
     }
 
+    /** Single way to switch tabs (header tap and L1/R1): always starts the tab at its root. */
+    val navigateToTab: (PortalTab) -> Unit = { tab ->
+        tick()
+        activeTab = tab
+        selectedSystem = null
+        showAndroidGames = false
+        systemSection = null
+        detailGame = null
+        showGlobalSearch = false
+        showQuickSettings = false
+    }
+
     val backKey = if (swapButtons) Key.ButtonA else Key.ButtonB
 
     val keyHandlerState = rememberUpdatedState<(android.view.KeyEvent) -> Boolean> { ev ->
@@ -339,29 +374,15 @@ fun PortalRetroScreen(
             }
             android.view.KeyEvent.KEYCODE_BUTTON_L1 -> {
                 if (!showOnboarding && l1r1TabSwitch) {
-                    tick()
                     val tabs = PortalTab.entries
-                    activeTab = tabs[(activeTab.ordinal + tabs.size - 1) % tabs.size]
-                    selectedSystem = null
-                    showAndroidGames = false
-                    systemSection = null
-                    detailGame = null
-                    showGlobalSearch = false
-                    showQuickSettings = false
+                    navigateToTab(tabs[(activeTab.ordinal + tabs.size - 1) % tabs.size])
                     true
                 } else false
             }
             android.view.KeyEvent.KEYCODE_BUTTON_R1 -> {
                 if (!showOnboarding && l1r1TabSwitch) {
-                    tick()
                     val tabs = PortalTab.entries
-                    activeTab = tabs[(activeTab.ordinal + 1) % tabs.size]
-                    selectedSystem = null
-                    showAndroidGames = false
-                    systemSection = null
-                    detailGame = null
-                    showGlobalSearch = false
-                    showQuickSettings = false
+                    navigateToTab(tabs[(activeTab.ordinal + 1) % tabs.size])
                     true
                 } else false
             }
@@ -409,6 +430,7 @@ fun PortalRetroScreen(
             }
         }
 
+        CompositionLocalProvider(LocalLastFocusedTile provides lastFocusedTile) {
         Column(modifier = Modifier.fillMaxSize()) {
             // iiSU-inspired Top Pill Header sized cleanly for 4:3 handhelds (731dp wide)
             Row(
@@ -456,12 +478,7 @@ fun PortalRetroScreen(
                                 .clip(RoundedCornerShape(pillRadius))
                                 .background(if (selected) palette.accents[3] else Color.Transparent)
                                 .focusProperties { canFocus = false }
-                                .clickable {
-                                    tick()
-                                    activeTab = tab
-                                    selectedSystem = null
-                                    systemSection = null
-                                }
+                                .clickable { navigateToTab(tab) }
                                 .padding(horizontal = 10.dp, vertical = 5.dp)
                         ) {
                             Text(
@@ -541,7 +558,7 @@ fun PortalRetroScreen(
                     )
 
                     PortalTab.GAMES -> GamesTab(
-                        palette = palette,
+                        palette = effPalette,  // includes the user's radius/scanline overrides
                         fontFamily = fontFamily,
                         gameGridView = gameGridView,
                         onToggleGameView = onToggleGameView,
@@ -567,7 +584,7 @@ fun PortalRetroScreen(
                     )
 
                     PortalTab.COLLECTIONS -> CollectionsTab(
-                        palette = palette,
+                        palette = effPalette,  // includes the user's radius/scanline overrides
                         fontFamily = fontFamily,
                         gameGridView = gameGridView,
                         gamesBySystem = gamesBySystem,
@@ -586,7 +603,7 @@ fun PortalRetroScreen(
                     )
 
                     PortalTab.APPS -> AppsTab(
-                        palette = palette,
+                        palette = effPalette,  // includes the user's radius/scanline overrides
                         fontFamily = fontFamily,
                         installedApps = installedApps,
                         pinnedHomeKeys = pinnedHomeKeys,
@@ -598,7 +615,7 @@ fun PortalRetroScreen(
                     )
 
                     PortalTab.SYSTEM -> SystemTab(
-                        palette = palette,
+                        palette = effPalette,  // includes the user's radius/scanline overrides
                         fontFamily = fontFamily,
                         section = systemSection,
                         onOpenSection = { tick(); systemSection = it },
@@ -743,6 +760,7 @@ fun PortalRetroScreen(
             }
             }
         }
+        } // CompositionLocalProvider(LocalLastFocusedTile)
 
         // Theme-adaptive Quick Settings Control Center (START or tap Status Pill)
         if (showQuickSettings) {
@@ -791,7 +809,7 @@ fun PortalRetroScreen(
         // Global Search Overlay (SELECT)
         if (showGlobalSearch) {
             GlobalSearchOverlay(
-                palette = palette,
+                palette = effPalette,  // includes the user's radius/scanline overrides
                 fontFamily = fontFamily,
                 gamesBySystem = gamesBySystem,
                 installedApps = installedApps,
@@ -816,7 +834,7 @@ fun PortalRetroScreen(
             val isPinned = game.key in pinnedHomeKeys
             val plays = playCounts[game.key] ?: 0
             GameDetailOverlay(
-                palette = palette,
+                palette = effPalette,  // includes the user's radius/scanline overrides
                 fontFamily = fontFamily,
                 spec = spec,
                 game = game,
@@ -849,7 +867,7 @@ fun PortalRetroScreen(
         // First-launch / Relaunchable Setup Wizard (iiSU-inspired, PortalRetro aesthetic)
         if (showOnboarding) {
             SetupWizardOverlay(
-                palette = palette,
+                palette = effPalette,  // includes the user's radius/scanline overrides
                 fontFamily = fontFamily,
                 gameGridView = gameGridView,
                 swapButtons = swapButtons,
@@ -1078,7 +1096,7 @@ private fun HomeTab(
                     AppTileCard(palette, fontFamily, app, isPinned = true, onClick = { onLaunchApp(app) })
                 }
             }
-            itemsIndexed(continuePlaying.take(12), key = { idx, pair -> "hg_g_${pair.second.key}#$idx" }) { _, (spec, game) ->
+            items(continuePlaying.take(12), key = { pair -> "hg_g_${pair.second.key}" }) { (spec, game) ->
                 val isFav = game.key in favorites
                 GameTileCard(
                     palette = palette,
@@ -1127,7 +1145,6 @@ private fun HomeTab(
                             shape = shape,
                         )
                         .onFocusChanged { featFocused = it.isFocused }
-                        .focusable()
                         .clickable { onOpenGame(featSpec, featGame) }
                         .padding(18.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -1170,7 +1187,6 @@ private fun HomeTab(
                             shape = shape,
                         )
                         .onFocusChanged { libFocused = it.isFocused }
-                        .focusable()
                         .clickable(onClick = onOpenSystems)
                         .padding(horizontal = 18.dp, vertical = 14.dp)
                 ) {
@@ -1211,7 +1227,6 @@ private fun HomeTab(
                             shape = shape,
                         )
                         .onFocusChanged { raFocused = it.isFocused }
-                        .focusable()
                         .clickable(onClick = onOpenAchievements)
                         .padding(horizontal = 16.dp, vertical = 14.dp)
                 ) {
@@ -1244,7 +1259,6 @@ private fun HomeTab(
                             shape = shape,
                         )
                         .onFocusChanged { scanFocused = it.isFocused }
-                        .focusable()
                         .clickable(onClick = onRescanRoms)
                         .padding(14.dp),
                     contentAlignment = Alignment.Center,
@@ -1319,7 +1333,7 @@ private fun HomeTab(
                 }
             } else {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    itemsIndexed(continuePlaying, key = { idx, pair -> "cp_${pair.second.key}#$idx" }) { _, (spec, game) ->
+                    items(continuePlaying, key = { pair -> "cp_${pair.second.key}" }) { (spec, game) ->
                         val isFav = game.key in favorites
                         val plays = playCounts[game.key] ?: 0
                         val badge = if (plays > 0) "${spec.shortName} • ${plays}x" else spec.shortName
@@ -1360,8 +1374,8 @@ private fun HomeTab(
                                     color = if (focused) palette.accents[3] else palette.dim.copy(alpha = 0.25f),
                                     shape = shape,
                                 )
-                                .onFocusChanged { focused = it.isFocused }
-                                .focusable()
+                                .restorableFocus()
+            .onFocusChanged { focused = it.isFocused }
                                 .clickable { onOpenCollection(colName) }
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
                         ) {
@@ -1681,7 +1695,7 @@ private fun GamesTab(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    itemsIndexed(filtered, key = { idx, g -> "${g.key}#$idx" }) { _, game ->
+                    items(filtered, key = { g -> "${g.key}" }) { game ->
                         val isFav = game.key in favorites
                         GameTileCard(
                             palette = palette,
@@ -1702,7 +1716,7 @@ private fun GamesTab(
                 }
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    itemsIndexed(filtered, key = { idx, g -> "${g.key}#$idx" }) { _, game ->
+                    items(filtered, key = { g -> "${g.key}" }) { game ->
                         val isFav = game.key in favorites
                         RetroListRow(
                             palette = palette,
@@ -1759,7 +1773,7 @@ private fun CollectionsTab(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            collections.forEach { (colName, keys) ->
+            collections.forEach { (colName, keys) -> key(colName) { // keeps per-item focus state attached to the right item
                 val active = colName == activeCol
                 var focused by remember { mutableStateOf(false) }
                 val scale by animateFloatAsState(if (focused) 1.035f else 1f, tween(100), label = "colPill")
@@ -1773,8 +1787,8 @@ private fun CollectionsTab(
                             color = if (focused) palette.accents[3] else if (active) palette.accents[1] else palette.dim.copy(alpha = 0.35f),
                             shape = RoundedCornerShape(pillRadius),
                         )
-                        .onFocusChanged { focused = it.isFocused }
-                        .focusable()
+                        .restorableFocus()
+            .onFocusChanged { focused = it.isFocused }
                         .clickable { onSelectCollection(colName) }
                         .padding(horizontal = 14.dp, vertical = 8.dp)
                 ) {
@@ -1786,6 +1800,7 @@ private fun CollectionsTab(
                         fontWeight = if (active || focused) FontWeight.Bold else FontWeight.Medium,
                     )
                 }
+            }
             }
             var mngFocused by remember { mutableStateOf(false) }
             val mngScale by animateFloatAsState(if (mngFocused) 1.035f else 1f, tween(100), label = "mngPill")
@@ -1800,7 +1815,6 @@ private fun CollectionsTab(
                         shape = RoundedCornerShape(pillRadius),
                     )
                     .onFocusChanged { mngFocused = it.isFocused }
-                    .focusable()
                     .clickable(onClick = onManageCollections)
                     .padding(horizontal = 14.dp, vertical = 8.dp)
             ) {
@@ -1820,7 +1834,7 @@ private fun CollectionsTab(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                itemsIndexed(colGames, key = { idx, pair -> "cg_${pair.second.key}#$idx" }) { _, (spec, game) ->
+                items(colGames, key = { pair -> "cg_${pair.second.key}" }) { (spec, game) ->
                     val isFav = game.key in favorites
                     GameTileCard(
                         palette = palette,
@@ -1841,7 +1855,7 @@ private fun CollectionsTab(
             }
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                itemsIndexed(colGames, key = { idx, pair -> "cl_${pair.second.key}#$idx" }) { _, (spec, game) ->
+                items(colGames, key = { pair -> "cl_${pair.second.key}" }) { (spec, game) ->
                     val isFav = game.key in favorites
                     RetroListRow(
                         palette = palette,
@@ -1920,9 +1934,9 @@ private fun AppTileCard(
                 color = if (focused) palette.accents[3] else palette.dim.copy(alpha = 0.2f),
                 shape = shape,
             )
+            .restorableFocus()
             .onFocusChanged { focused = it.isFocused }
             .let { mod -> if (onKeyEvent != null) mod.onPreviewKeyEvent(onKeyEvent) else mod }
-            .focusable()
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -2199,8 +2213,8 @@ private fun SystemTab(
                                         color = if (focused) palette.accents[3] else if (isActive) th.accents[3] else th.dim.copy(alpha = 0.45f),
                                         shape = RoundedCornerShape(th.radiusDp.dp.coerceAtLeast(4.dp)),
                                     )
-                                    .onFocusChanged { focused = it.isFocused }
-                                    .focusable()
+                                    .restorableFocus()
+            .onFocusChanged { focused = it.isFocused }
                                     .clickable {
                                         if (isInstalled) onSelectTheme(th) else onInstallStoreTheme(th.id)
                                     }
@@ -2283,7 +2297,7 @@ private fun SystemTab(
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         PortalThemes.allWithInstalled(installedStoreThemes).chunked(3).forEach { rowThemes ->
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                rowThemes.forEach { th ->
+                                rowThemes.forEach { th -> key(th.id) { // keeps per-item focus state attached to the right item
                                     val active = th.id == palette.id
                                     var focused by remember { mutableStateOf(false) }
                                     val scale by animateFloatAsState(if (focused) 1.045f else 1f, tween(110), label = "themeScale")
@@ -2308,8 +2322,8 @@ private fun SystemTab(
                                                 color = borderColor,
                                                 shape = RoundedCornerShape(th.radiusDp.dp),
                                             )
-                                            .onFocusChanged { focused = it.isFocused }
-                                            .focusable()
+                                            .restorableFocus()
+            .onFocusChanged { focused = it.isFocused }
                                             .clickable { onSelectTheme(th) }
                                             .padding(12.dp),
                                         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -2344,6 +2358,7 @@ private fun SystemTab(
                                             }
                                         }
                                     }
+                                }
                                 }
                                 repeat(3 - rowThemes.size) { Spacer(Modifier.weight(1f)) }
                             }
@@ -2564,6 +2579,9 @@ private fun SystemTab(
                                 OutlinedTextField(
                                     value = keyDraft,
                                     onValueChange = { keyDraft = it },
+                                    // The key grants account access: keep it off screen and out of screenshots.
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                                     singleLine = true,
                                     label = { Text("Web API Key", color = palette.sub, fontFamily = fontFamily) },
                                     colors = OutlinedTextFieldDefaults.colors(
@@ -2932,9 +2950,9 @@ private fun SystemTileCard(
                 color = if (focused) palette.accents[3] else palette.dim.copy(alpha = 0.22f),
                 shape = shape,
             )
+            .restorableFocus()
             .onFocusChanged { focused = it.isFocused }
             .let { mod -> if (onKeyEvent != null) mod.onPreviewKeyEvent(onKeyEvent) else mod }
-            .focusable()
             .clickable(onClick = onClick)
     ) {
         Box(modifier = Modifier.fillMaxWidth().height(5.dp).background(accent.copy(alpha = if (focused) 1f else 0.78f)))
@@ -2984,8 +3002,8 @@ private fun SettingsTileCard(
                 color = if (focused) palette.accents[3] else palette.dim.copy(alpha = 0.22f),
                 shape = shape,
             )
+            .restorableFocus()
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -3040,9 +3058,9 @@ private fun GameTileCard(
                 color = if (focused) palette.accents[3] else palette.dim.copy(alpha = 0.22f),
                 shape = shape,
             )
+            .restorableFocus()
             .onFocusChanged { focused = it.isFocused }
             .let { mod -> if (onKeyEvent != null) mod.onPreviewKeyEvent(onKeyEvent) else mod }
-            .focusable()
             .clickable(onClick = onClick)
     ) {
         Box(
@@ -3123,9 +3141,9 @@ private fun RetroListRow(
                 color = if (focused) palette.accents[3] else palette.dim.copy(alpha = 0.18f),
                 shape = shape,
             )
+            .restorableFocus()
             .onFocusChanged { focused = it.isFocused }
             .let { mod -> if (onKeyEvent != null) mod.onPreviewKeyEvent(onKeyEvent) else mod }
-            .focusable()
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -3229,7 +3247,7 @@ private fun GlobalSearchOverlay(
                         Text("Start typing to search across all systems and installed Android apps.", color = palette.dim, fontFamily = fontFamily, fontSize = 13.sp)
                     }
                 }
-                itemsIndexed(gameHits, key = { idx, pair -> "gs_${pair.second.key}#$idx" }) { _, (spec, game) ->
+                items(gameHits, key = { pair -> "gs_${pair.second.key}" }) { (spec, game) ->
                     RetroListRow(
                         palette = palette,
                         fontFamily = fontFamily,
@@ -3417,6 +3435,7 @@ private fun FocusableChip(
                 color = if (focused) focusColor else palette.dim.copy(alpha = 0.35f),
                 shape = shape,
             )
+            .restorableFocus()
             .onFocusChanged { focused = it.isFocused }
             // clickable is focusable itself; a separate .focusable() would be a second, outer focus
             // target that takes requestFocus() but never sees the A/Enter press.
@@ -3433,6 +3452,30 @@ private fun FocusableChip(
             softWrap = false,
         )
     }
+}
+
+/** The requester of the most recently focused tile, so focus can return to it after an overlay closes. */
+private class LastFocusedTile {
+    var requester: FocusRequester? = null
+}
+
+private val LocalLastFocusedTile = staticCompositionLocalOf<LastFocusedTile?> { null }
+
+/** Reports this tile to [LocalLastFocusedTile] whenever it gains focus (no-op inside overlays). */
+@Composable
+private fun Modifier.restorableFocus(): Modifier {
+    val holder = LocalLastFocusedTile.current ?: return this
+    val requester = remember { FocusRequester() }
+    return this
+        .focusRequester(requester)
+        .onFocusChanged { if (it.isFocused) holder.requester = requester }
+}
+
+/** Remembers, between runs of the screen's focus effect, the last navigation state and overlay state. */
+private class FocusMemo {
+    var nav: List<Any?>? = null
+    var overlayOpen = false
+    var restoreTarget: FocusRequester? = null
 }
 
 /**
@@ -3661,7 +3704,7 @@ private fun SetupWizardOverlay(
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 featured.chunked(4).forEach { row ->
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                        row.forEach { th ->
+                                        row.forEach { th -> key(th.id) { // keeps per-item focus state attached to the right item
                                             val active = th.id == palette.id
                                             var focused by remember { mutableStateOf(false) }
                                             val scale by animateFloatAsState(if (focused) 1.04f else 1f, tween(110), label = "wizTh")
@@ -3676,8 +3719,8 @@ private fun SetupWizardOverlay(
                                                         color = if (focused) palette.text else if (active) th.accents[3] else th.dim.copy(alpha = 0.4f),
                                                         shape = RoundedCornerShape(th.radiusDp.dp),
                                                     )
-                                                    .onFocusChanged { focused = it.isFocused }
-                                                    .focusable()
+                                                    .restorableFocus()
+            .onFocusChanged { focused = it.isFocused }
                                                     .clickable { onSelectTheme(th) }
                                                     .padding(10.dp),
                                                 verticalArrangement = Arrangement.spacedBy(5.dp),
@@ -3697,6 +3740,7 @@ private fun SetupWizardOverlay(
                                                     }
                                                 }
                                             }
+                                        }
                                         }
                                         repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
                                     }
@@ -3786,6 +3830,9 @@ private fun SetupWizardOverlay(
                                 OutlinedTextField(
                                     value = keyDraft,
                                     onValueChange = { keyDraft = it },
+                                    // The key grants account access: keep it off screen and out of screenshots.
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                                     singleLine = true,
                                     label = { Text("Web API Key", color = palette.sub, fontFamily = fontFamily) },
                                     colors = OutlinedTextFieldDefaults.colors(
@@ -3943,6 +3990,14 @@ private fun QuickSettingsOverlay(
     var autoBright by remember { mutableStateOf(DeviceControls.isAutoBrightness(context)) }
     var brightness by remember { mutableIntStateOf(DeviceControls.readBrightnessPercent(context)) }
     var volume by remember { mutableIntStateOf(DeviceControls.readVolumePercent(context)) }
+    // Follow the hardware volume keys while the Control Center is open.
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(400L)
+            val now = DeviceControls.readVolumePercent(context)
+            if (now != volume) volume = now
+        }
+    }
     var fanMode by remember { mutableIntStateOf(Rg477mHardware.readFanMode(context)) }
     var cpuMode by remember { mutableIntStateOf(Rg477mHardware.readCpuMode(context)) }
 
@@ -4281,6 +4336,7 @@ private fun QsWideTile(
                 color = if (focused) palette.text else palette.dim.copy(alpha = 0.25f),
                 shape = shape,
             )
+            .restorableFocus()
             .onFocusChanged { focused = it.isFocused }
             // clickable is focusable itself; a separate .focusable() would be a second, outer focus
             // target that takes requestFocus() but never sees the A/Enter press.
@@ -4340,6 +4396,7 @@ private fun QsLabelTile(
                 color = if (focused) palette.text else palette.dim.copy(alpha = 0.25f),
                 shape = shape,
             )
+            .restorableFocus()
             .onFocusChanged { focused = it.isFocused }
             // clickable is focusable itself; a separate .focusable() would be a second, outer focus
             // target that takes requestFocus() but never sees the A/Enter press.

@@ -164,9 +164,28 @@ object AppLauncher {
         }.getOrDefault(uri)
     }
 
-    /** RetroArch's ROM extra expects a plain filesystem path, not a file:// URI string. */
-    private fun retroArchRomArg(uri: Uri): String =
-        if (uri.scheme == "file") uri.path ?: uri.toString() else uri.toString()
+    /**
+     * RetroArch's ROM extra expects a plain filesystem path: it can't open file:// URI strings
+     * or content:// URIs. SAF URIs from the external-storage provider are mapped back to their path
+     * ("primary:Roms/x.smc" → internal storage, "1234-ABCD:Roms/x.smc" → that SD card).
+     */
+    private fun retroArchRomArg(uri: Uri): String {
+        if (uri.scheme == "file") return uri.path ?: uri.toString()
+        if (uri.scheme == "content" && uri.authority == "com.android.externalstorage.documents") {
+            val docId = runCatching { android.provider.DocumentsContract.getDocumentId(uri) }.getOrNull()
+            if (docId != null) {
+                val volume = docId.substringBefore(':')
+                val relPath = docId.substringAfter(':', "")
+                val root = if (volume.equals("primary", ignoreCase = true)) {
+                    android.os.Environment.getExternalStorageDirectory().absolutePath
+                } else {
+                    "/storage/$volume"
+                }
+                return if (relPath.isEmpty()) root else "$root/$relPath"
+            }
+        }
+        return uri.toString()
+    }
 
     /** The config RetroArch itself uses when opened from its own icon. */
     private fun retroArchConfigPath(pkg: String): String =
