@@ -2,12 +2,17 @@ package com.portalos.retroportal
 
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.BatteryManager
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.provider.Settings
+import androidx.core.content.ContextCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -31,6 +36,8 @@ class MainActivity : ComponentActivity() {
     private val prefs by lazy { getSharedPreferences("retroportal", MODE_PRIVATE) }
 
     private var romTreeUri = mutableStateOf<Uri?>(null)
+    private var deviceWideScan = mutableStateOf(false)
+    private var allFilesGranted = mutableStateOf(false)
     private var gamesBySystem = mutableStateOf<Map<String, List<RetroGame>>>(emptyMap())
     private var favorites = mutableStateOf<Set<String>>(emptySet())
     private var recentKeys = mutableStateOf<List<String>>(emptyList())
@@ -39,6 +46,18 @@ class MainActivity : ComponentActivity() {
     private var scanning = mutableStateOf(false)
     private var statusMessage = mutableStateOf<String?>(null)
     private var activeTheme = mutableStateOf(PortalThemes.all.first())
+
+    private val requestLegacyStorage =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            allFilesGranted.value = granted
+            if (granted) {
+                deviceWideScan.value = true
+                prefs.edit().putBoolean("device_wide_scan", true).apply()
+                scanLibrary()
+            } else {
+                statusMessage.value = "Storage permission denied"
+            }
+        }
 
     private val pickRomFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -61,12 +80,14 @@ class MainActivity : ComponentActivity() {
         recentKeys.value = prefs.getString("recent_keys", "")
             ?.split('\n')?.filter { it.isNotBlank() } ?: emptyList()
 
+        deviceWideScan.value = prefs.getBoolean("device_wide_scan", false)
+        allFilesGranted.value = hasAllFilesAccess()
         prefs.getString("rom_tree_uri", null)?.let { saved ->
             romTreeUri.value = Uri.parse(saved)
         }
         installedApps.value = AppLauncher.loadInstalledApps(this)
         deviceStatus.value = readDeviceStatus()
-        if (romTreeUri.value != null) scanLibrary()
+        if ((deviceWideScan.value && allFilesGranted.value) || romTreeUri.value != null) scanLibrary()
 
         lifecycleScope.launch {
             while (true) {
@@ -84,9 +105,12 @@ class MainActivity : ComponentActivity() {
                 recentKeys = recentKeys.value,
                 installedApps = installedApps.value,
                 romRootLabel = romTreeUri.value?.lastPathSegment,
+                deviceWideScan = deviceWideScan.value,
+                allFilesGranted = allFilesGranted.value,
                 scanning = scanning.value,
                 statusMessage = statusMessage.value,
                 onPickRomFolder = { pickRomFolder.launch(null) },
+                onToggleDeviceWideScan = { toggleDeviceWideScan() },
                 onRescanRoms = { scanLibrary() },
                 onToggleFavorite = { game ->
                     val next = favorites.value.toMutableSet()
@@ -118,6 +142,49 @@ class MainActivity : ComponentActivity() {
         enableImmersiveFullscreen()
         installedApps.value = AppLauncher.loadInstalledApps(this)
         deviceStatus.value = readDeviceStatus()
+        val granted = hasAllFilesAccess()
+        val wasGranted = allFilesGranted.value
+        allFilesGranted.value = granted
+        if (deviceWideScan.value && granted && !wasGranted) {
+            scanLibrary()
+        }
+    }
+
+    private fun hasAllFilesAccess(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
+        } else {
+            ContextCompat.checkSelfPermission(
+                this,
+                android.Manifest.permission.READ_EXTERNAL_STORAGE,
+            ) == PackageManager.PERMISSION_GRANTED
+        }
+
+    private fun toggleDeviceWideScan() {
+        if (deviceWideScan.value) {
+            deviceWideScan.value = false
+            prefs.edit().putBoolean("device_wide_scan", false).apply()
+            statusMessage.value = "Device-wide ROM scan turned off"
+            if (romTreeUri.value != null) scanLibrary()
+            return
+        }
+        if (hasAllFilesAccess()) {
+            deviceWideScan.value = true
+            prefs.edit().putBoolean("device_wide_scan", true).apply()
+            scanLibrary()
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            deviceWideScan.value = true
+            prefs.edit().putBoolean("device_wide_scan", true).apply()
+            statusMessage.value = "Grant All Files Access to scan internal + SD card"
+            val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                data = Uri.parse("package:$packageName")
+            }
+            runCatching { startActivity(intent) }.onFailure {
+                runCatching { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+            }
+        } else {
+            requestLegacyStorage.launch(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+        }
     }
 
     private fun recordRecent(key: String) {
@@ -153,6 +220,18 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun scanLibrary() {
+        if (deviceWideScan.value && hasAllFilesAccess()) {
+            scanning.value = true
+            statusMessage.value = "Scanning device & SD card (3 levels)..."
+            lifecycleScope.launch {
+                val (found, storageCount) = RomScanner.scanDeviceWide(this@MainActivity)
+                gamesBySystem.value = found
+                scanning.value = false
+                val total = found.values.sumOf { it.size }
+                statusMessage.value = "Found $total games across ${found.size} systems ($storageCount storage${if (storageCount == 1) "" else "s"})"
+            }
+            return
+        }
         val uri = romTreeUri.value ?: return
         scanning.value = true
         statusMessage.value = "Scanning ROMs..."

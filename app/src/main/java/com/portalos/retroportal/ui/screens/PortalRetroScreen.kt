@@ -63,9 +63,12 @@ fun PortalRetroScreen(
     recentKeys: List<String>,
     installedApps: List<InstalledApp>,
     romRootLabel: String?,
+    deviceWideScan: Boolean,
+    allFilesGranted: Boolean,
     scanning: Boolean,
     statusMessage: String?,
     onPickRomFolder: () -> Unit,
+    onToggleDeviceWideScan: () -> Unit,
     onRescanRoms: () -> Unit,
     onToggleFavorite: (RetroGame) -> Unit,
     onLaunchGame: (RetroSystemSpec, RetroGame) -> Unit,
@@ -233,11 +236,14 @@ fun PortalRetroScreen(
                         fontFamily = fontFamily,
                         showingThemes = showingThemes,
                         romRootLabel = romRootLabel,
+                        deviceWideScan = deviceWideScan,
+                        allFilesGranted = allFilesGranted,
                         scanning = scanning,
                         totalGames = gamesBySystem.values.sumOf { it.size },
                         onToggleThemes = { showingThemes = !showingThemes },
                         onSelectTheme = onSelectTheme,
                         onPickRomFolder = onPickRomFolder,
+                        onToggleDeviceWideScan = onToggleDeviceWideScan,
                         onRescanRoms = onRescanRoms,
                     )
                 }
@@ -507,11 +513,14 @@ private fun SystemTab(
     fontFamily: FontFamily,
     showingThemes: Boolean,
     romRootLabel: String?,
+    deviceWideScan: Boolean,
+    allFilesGranted: Boolean,
     scanning: Boolean,
     totalGames: Int,
     onToggleThemes: () -> Unit,
     onSelectTheme: (PortalThemePalette) -> Unit,
     onPickRomFolder: () -> Unit,
+    onToggleDeviceWideScan: () -> Unit,
     onRescanRoms: () -> Unit,
 ) {
     if (showingThemes) {
@@ -565,10 +574,24 @@ private fun SystemTab(
     } else {
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
+                val sub = when {
+                    deviceWideScan && allFilesGranted -> "ON • Scans internal storage + SD card recursively (3 levels)"
+                    deviceWideScan -> "Permission needed • Tap/press A to grant All Files Access"
+                    else -> "OFF • Tap/press A to scan internal storage & SD card (3 levels)"
+                }
                 RetroListRow(
                     palette = palette,
                     fontFamily = fontFamily,
-                    title = "ROMs Folder",
+                    title = "Device-wide ROM Scan (incl. SD Card): ${if (deviceWideScan) "ON" else "OFF"}",
+                    subtitle = sub,
+                    onClick = onToggleDeviceWideScan,
+                )
+            }
+            item {
+                RetroListRow(
+                    palette = palette,
+                    fontFamily = fontFamily,
+                    title = "ROMs Folder (Manual)",
                     subtitle = romRootLabel ?: "Not selected — tap/press A to choose your SD card Roms folder",
                     onClick = onPickRomFolder,
                 )

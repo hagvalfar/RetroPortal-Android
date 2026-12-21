@@ -2,16 +2,60 @@ package com.portalos.retroportal.data
 
 import android.content.Context
 import android.net.Uri
+import android.os.Environment
 import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
  * Recursive ROM scanner mirroring PortalOS retro_scanner.cpp:
- * searches up to MAX_ROM_DEPTH sub-folder levels (e.g. Roms/GBA/Pokemon/...)
- * while skipping hidden folders and asset/cover directories.
+ * - scanRoot(): scans a user-picked SAF folder (up to MAX_ROM_DEPTH = 3 levels deep).
+ * - scanDeviceWide(): scans internal storage + all mounted SD cards recursively (3 levels deep).
  */
 object RomScanner {
+    private val deviceSkippedDirs = RetroSystems.skippedDirs + setOf(
+        "android", "dcim", "pictures", "movies", "music", "podcasts",
+        "notifications", "alarms", "ringtones", "audiobooks", "recordings",
+        "lost.dir", "system volume information", "\$recycle.bin",
+    )
+
+    // Unique extensions that can safely be identified without a matching system folder name.
+    private val uniqueExtToSystem: Map<String, String> = mapOf(
+        ".gb" to "GB",
+        ".gbc" to "GBC",
+        ".gba" to "GBA",
+        ".nes" to "NES",
+        ".fds" to "NES",
+        ".sfc" to "SNES",
+        ".smc" to "SNES",
+        ".n64" to "N64",
+        ".z64" to "N64",
+        ".v64" to "N64",
+        ".rvz" to "GC",
+        ".gcm" to "GC",
+        ".wbfs" to "WII",
+        ".nds" to "NDS",
+        ".3ds" to "3DS",
+        ".cci" to "3DS",
+        ".cxi" to "3DS",
+        ".vpk" to "VITA",
+        ".cdi" to "DC",
+        ".gdi" to "DC",
+        ".md" to "MD",
+        ".gen" to "MD",
+        ".smd" to "MD",
+        ".sms" to "MS",
+        ".gg" to "GG",
+        ".pce" to "PCE",
+    )
+
+    private val folderToSystem: Map<String, RetroSystemSpec> = buildMap {
+        for (spec in RetroSystems.all) {
+            for (f in spec.folders) put(f.lowercase(), spec)
+        }
+    }
+
     suspend fun scanRoot(context: Context, treeUri: Uri): Map<String, List<RetroGame>> =
         withContext(Dispatchers.IO) {
             val root = DocumentFile.fromTreeUri(context, treeUri) ?: return@withContext emptyMap()
@@ -21,7 +65,7 @@ object RomScanner {
                 val games = mutableListOf<RetroGame>()
                 for (folderName in spec.folders) {
                     val sysDir = findChildIgnoreCase(root, folderName) ?: continue
-                    scanDir(sysDir, spec, depth = 0, out = games)
+                    scanSafDir(sysDir, spec, depth = 0, out = games)
                 }
                 if (games.isNotEmpty()) {
                     games.sortBy { it.title.lowercase() }
@@ -31,10 +75,118 @@ object RomScanner {
             results
         }
 
+    /**
+     * Discovers internal storage + mounted removable SD card root directories.
+     */
+    fun discoverStorageRoots(context: Context): List<File> {
+        val roots = linkedMapOf<String, File>()
+        fun addIfValid(f: File?) {
+            if (f == null || !f.exists() || !f.isDirectory || !f.canRead()) return
+            val key = runCatching { f.canonicalPath }.getOrDefault(f.absolutePath)
+            roots.putIfAbsent(key, f)
+        }
+
+        addIfValid(Environment.getExternalStorageDirectory())
+
+        // Derive removable SD card roots from app-specific external dirs: /storage/XXXX-XXXX/Android/data/...
+        for (extDir in context.getExternalFilesDirs(null)) {
+            val path = extDir?.absolutePath ?: continue
+            val idx = path.indexOf("/Android/")
+            if (idx > 0) addIfValid(File(path.substring(0, idx)))
+        }
+
+        // Also check /storage directly for any other mounted SD volumes (skip self/emulated)
+        File("/storage").listFiles()?.forEach { child ->
+            val n = child.name.lowercase()
+            if (n != "emulated" && n != "self" && child.isDirectory && child.canRead()) {
+                addIfValid(child)
+            }
+        }
+        return roots.values.toList()
+    }
+
+    /**
+     * Device-wide recursive scan (up to MAX_ROM_DEPTH = 3 levels) across internal storage & SD cards.
+     */
+    suspend fun scanDeviceWide(context: Context): Pair<Map<String, List<RetroGame>>, Int> =
+        withContext(Dispatchers.IO) {
+            val roots = discoverStorageRoots(context)
+            val results = mutableMapOf<String, MutableList<RetroGame>>()
+            val seenPaths = mutableSetOf<String>()
+
+            for (root in roots) {
+                scanFileDir(
+                    dir = root,
+                    activeSpec = null,
+                    depth = 0,
+                    maxDepth = RetroSystems.MAX_ROM_DEPTH,
+                    results = results,
+                    seenPaths = seenPaths,
+                )
+            }
+
+            for (list in results.values) {
+                list.sortBy { it.title.lowercase() }
+            }
+            results to roots.size
+        }
+
+    private fun scanFileDir(
+        dir: File,
+        activeSpec: RetroSystemSpec?,
+        depth: Int,
+        maxDepth: Int,
+        results: MutableMap<String, MutableList<RetroGame>>,
+        seenPaths: MutableSet<String>,
+    ) {
+        val children = dir.listFiles() ?: return
+        for (entry in children) {
+            val name = entry.name
+            if (name.isEmpty() || name.startsWith(".")) continue
+            val lowName = name.lowercase()
+
+            if (entry.isDirectory) {
+                if (lowName in deviceSkippedDirs) continue
+                val matchedSpec = folderToSystem[lowName]
+                when {
+                    // Entering a known system folder (e.g. /Roms/GBA or /GBA): scan up to 3 levels inside it
+                    matchedSpec != null -> {
+                        scanFileDir(entry, matchedSpec, depth = 0, maxDepth = maxDepth, results, seenPaths)
+                    }
+                    depth < maxDepth -> {
+                        scanFileDir(entry, activeSpec, depth + 1, maxDepth, results, seenPaths)
+                    }
+                }
+            } else if (entry.isFile) {
+                val dot = name.lastIndexOf('.')
+                val ext = if (dot >= 0) name.substring(dot).lowercase() else ""
+                if (ext.isEmpty()) continue
+
+                val specId = when {
+                    activeSpec != null && ext in activeSpec.extensions -> activeSpec.id
+                    else -> uniqueExtToSystem[ext]
+                } ?: continue
+
+                val canon = runCatching { entry.canonicalPath }.getOrDefault(entry.absolutePath)
+                if (!seenPaths.add(canon)) continue
+
+                val stem = if (dot > 0) name.substring(0, dot) else name
+                results.getOrPut(specId) { mutableListOf() }.add(
+                    RetroGame(
+                        title = cleanTitle(stem),
+                        systemId = specId,
+                        uri = Uri.fromFile(entry),
+                        fileName = name,
+                    )
+                )
+            }
+        }
+    }
+
     private fun findChildIgnoreCase(parent: DocumentFile, name: String): DocumentFile? =
         parent.listFiles().firstOrNull { it.isDirectory && it.name.equals(name, ignoreCase = true) }
 
-    private fun scanDir(
+    private fun scanSafDir(
         dir: DocumentFile,
         spec: RetroSystemSpec,
         depth: Int,
@@ -45,7 +197,7 @@ object RomScanner {
             if (name.startsWith(".")) continue
             if (entry.isDirectory) {
                 if (depth < RetroSystems.MAX_ROM_DEPTH && name.lowercase() !in RetroSystems.skippedDirs) {
-                    scanDir(entry, spec, depth + 1, out)
+                    scanSafDir(entry, spec, depth + 1, out)
                 }
             } else if (entry.isFile) {
                 val dot = name.lastIndexOf('.')
