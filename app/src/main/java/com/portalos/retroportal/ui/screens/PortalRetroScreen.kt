@@ -114,6 +114,8 @@ fun PortalRetroScreen(
     onTogglePinHome: (String) -> Unit,
     swapButtons: Boolean,
     onToggleSwapButtons: () -> Unit,
+    l1r1TabSwitch: Boolean,
+    onToggleL1R1TabSwitch: () -> Unit,
     showOnboarding: Boolean,
     onCompleteOnboarding: () -> Unit,
     onRelaunchOnboarding: () -> Unit,
@@ -246,20 +248,28 @@ fun PortalRetroScreen(
                         true
                     }
                     Key.ButtonL1 -> {
-                        tick()
-                        val tabs = PortalTab.entries
-                        activeTab = tabs[(activeTab.ordinal + tabs.size - 1) % tabs.size]
-                        selectedSystem = null
-                        systemSection = null
-                        true
+                        if (!showOnboarding && l1r1TabSwitch) {
+                            tick()
+                            val tabs = PortalTab.entries
+                            activeTab = tabs[(activeTab.ordinal + tabs.size - 1) % tabs.size]
+                            selectedSystem = null
+                            systemSection = null
+                            detailGame = null
+                            showGlobalSearch = false
+                            true
+                        } else false
                     }
                     Key.ButtonR1 -> {
-                        tick()
-                        val tabs = PortalTab.entries
-                        activeTab = tabs[(activeTab.ordinal + 1) % tabs.size]
-                        selectedSystem = null
-                        systemSection = null
-                        true
+                        if (!showOnboarding && l1r1TabSwitch) {
+                            tick()
+                            val tabs = PortalTab.entries
+                            activeTab = tabs[(activeTab.ordinal + 1) % tabs.size]
+                            selectedSystem = null
+                            systemSection = null
+                            detailGame = null
+                            showGlobalSearch = false
+                            true
+                        } else false
                     }
                     Key.Back, Key.Escape, backKey -> {
                         handleBack()
@@ -499,6 +509,8 @@ fun PortalRetroScreen(
                         onToggleHaptics = onToggleHaptics,
                         swapButtons = swapButtons,
                         onToggleSwapButtons = onToggleSwapButtons,
+                        l1r1TabSwitch = l1r1TabSwitch,
+                        onToggleL1R1TabSwitch = onToggleL1R1TabSwitch,
                         onRelaunchOnboarding = onRelaunchOnboarding,
                         collections = collections,
                         raUsername = raUsername,
@@ -531,7 +543,9 @@ fun PortalRetroScreen(
                 val backBtn = if (swapButtons) "A" else "B"
                 val xBtn = if (swapButtons) "Y" else "X"
                 val yBtn = if (swapButtons) "X" else "Y"
-                HintPill(palette, fontFamily, "L1/R1", "Tab")
+                if (l1r1TabSwitch) {
+                    HintPill(palette, fontFamily, "L1/R1", "Tab")
+                }
                 HintPill(palette, fontFamily, okBtn, "Open")
                 if (activeTab == PortalTab.GAMES) {
                     HintPill(palette, fontFamily, xBtn, if (selectedSystem != null) "Fav" else "Hide")
@@ -837,17 +851,26 @@ private fun HomeTab(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 // Library Hero Card
+                var libFocused by remember { mutableStateOf(false) }
+                val libScale by animateFloatAsState(if (libFocused) 1.035f else 1f, tween(100), label = "libScale")
                 Box(
                     modifier = Modifier
                         .weight(1.4f)
                         .height(92.dp)
+                        .graphicsLayer { scaleX = libScale; scaleY = libScale }
                         .clip(shape)
                         .background(
                             Brush.horizontalGradient(
                                 listOf(palette.surfaceSelected, palette.surface)
                             )
                         )
-                        .border(1.5.dp, palette.accents[3].copy(alpha = 0.7f), shape)
+                        .border(
+                            width = if (libFocused) 3.dp else 1.5.dp,
+                            color = if (libFocused) palette.accents[3] else palette.accents[3].copy(alpha = 0.55f),
+                            shape = shape,
+                        )
+                        .onFocusChanged { libFocused = it.isFocused }
+                        .focusable()
                         .clickable(onClick = onOpenSystems)
                         .padding(horizontal = 18.dp, vertical = 14.dp)
                 ) {
@@ -872,13 +895,22 @@ private fun HomeTab(
                 }
 
                 // RetroAchievements Mini Card
+                var raFocused by remember { mutableStateOf(false) }
+                val raScale by animateFloatAsState(if (raFocused) 1.035f else 1f, tween(100), label = "raScale")
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .height(92.dp)
+                        .graphicsLayer { scaleX = raScale; scaleY = raScale }
                         .clip(shape)
-                        .background(palette.surface)
-                        .border(1.5.dp, palette.accents[0].copy(alpha = 0.6f), shape)
+                        .background(if (raFocused) palette.surfaceSelected else palette.surface)
+                        .border(
+                            width = if (raFocused) 3.dp else 1.5.dp,
+                            color = if (raFocused) palette.accents[3] else palette.accents[0].copy(alpha = 0.55f),
+                            shape = shape,
+                        )
+                        .onFocusChanged { raFocused = it.isFocused }
+                        .focusable()
                         .clickable(onClick = onOpenAchievements)
                         .padding(horizontal = 16.dp, vertical = 14.dp)
                 ) {
@@ -895,13 +927,22 @@ private fun HomeTab(
                 }
 
                 // Quick Rescan Card
+                var scanFocused by remember { mutableStateOf(false) }
+                val scanScale by animateFloatAsState(if (scanFocused) 1.035f else 1f, tween(100), label = "scanScale")
                 Box(
                     modifier = Modifier
                         .width(150.dp)
                         .height(92.dp)
+                        .graphicsLayer { scaleX = scanScale; scaleY = scanScale }
                         .clip(shape)
-                        .background(palette.surface)
-                        .border(1.dp, palette.accents[2].copy(alpha = 0.55f), shape)
+                        .background(if (scanFocused) palette.surfaceSelected else palette.surface)
+                        .border(
+                            width = if (scanFocused) 3.dp else 1.5.dp,
+                            color = if (scanFocused) palette.accents[3] else palette.accents[2].copy(alpha = 0.55f),
+                            shape = shape,
+                        )
+                        .onFocusChanged { scanFocused = it.isFocused }
+                        .focusable()
                         .clickable(onClick = onRescanRoms)
                         .padding(14.dp),
                     contentAlignment = Alignment.Center,
@@ -1279,15 +1320,20 @@ private fun CollectionsTab(
         ) {
             collections.forEach { (colName, keys) ->
                 val active = colName == activeCol
+                var focused by remember { mutableStateOf(false) }
+                val scale by animateFloatAsState(if (focused) 1.035f else 1f, tween(100), label = "colPill")
                 Box(
                     modifier = Modifier
+                        .graphicsLayer { scaleX = scale; scaleY = scale }
                         .clip(RoundedCornerShape(pillRadius))
-                        .background(if (active) palette.accents[1] else palette.surface)
+                        .background(if (active) palette.accents[1] else if (focused) palette.surfaceSelected else palette.surface)
                         .border(
-                            1.5.dp,
-                            if (active) palette.accents[1] else palette.dim.copy(alpha = 0.35f),
-                            RoundedCornerShape(pillRadius),
+                            width = if (focused) 3.dp else 1.5.dp,
+                            color = if (focused) palette.accents[3] else if (active) palette.accents[1] else palette.dim.copy(alpha = 0.35f),
+                            shape = RoundedCornerShape(pillRadius),
                         )
+                        .onFocusChanged { focused = it.isFocused }
+                        .focusable()
                         .clickable { onSelectCollection(colName) }
                         .padding(horizontal = 14.dp, vertical = 8.dp)
                 ) {
@@ -1296,15 +1342,24 @@ private fun CollectionsTab(
                         color = if (active) palette.onAccent else palette.text,
                         fontFamily = fontFamily,
                         fontSize = 13.sp,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        fontWeight = if (active || focused) FontWeight.Bold else FontWeight.Medium,
                     )
                 }
             }
+            var mngFocused by remember { mutableStateOf(false) }
+            val mngScale by animateFloatAsState(if (mngFocused) 1.035f else 1f, tween(100), label = "mngPill")
             Box(
                 modifier = Modifier
+                    .graphicsLayer { scaleX = mngScale; scaleY = mngScale }
                     .clip(RoundedCornerShape(pillRadius))
                     .background(palette.surfaceSelected)
-                    .border(1.dp, palette.accents[3], RoundedCornerShape(pillRadius))
+                    .border(
+                        width = if (mngFocused) 3.dp else 1.dp,
+                        color = palette.accents[3],
+                        shape = RoundedCornerShape(pillRadius),
+                    )
+                    .onFocusChanged { mngFocused = it.isFocused }
+                    .focusable()
                     .clickable(onClick = onManageCollections)
                     .padding(horizontal = 14.dp, vertical = 8.dp)
             ) {
@@ -1410,7 +1465,7 @@ private fun AppTileCard(
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.04f else 1f, tween(110), label = "appScale")
+    val scale by animateFloatAsState(if (focused) 1.035f else 1f, tween(100), label = "appScale")
     val shape = RoundedCornerShape(palette.radiusDp.dp)
     Row(
         modifier = Modifier
@@ -1420,7 +1475,7 @@ private fun AppTileCard(
             .clip(shape)
             .background(if (focused) palette.surfaceSelected else palette.surface)
             .border(
-                width = if (focused) 2.5.dp else 1.dp,
+                width = if (focused) 3.dp else 1.dp,
                 color = if (focused) palette.accents[3] else palette.dim.copy(alpha = 0.2f),
                 shape = shape,
             )
@@ -1509,6 +1564,8 @@ private fun SystemTab(
     onToggleHaptics: () -> Unit,
     swapButtons: Boolean,
     onToggleSwapButtons: () -> Unit,
+    l1r1TabSwitch: Boolean,
+    onToggleL1R1TabSwitch: () -> Unit,
     onRelaunchOnboarding: () -> Unit,
     collections: Map<String, Set<String>>,
     raUsername: String,
@@ -2073,6 +2130,15 @@ private fun SystemTab(
                     RetroListRow(
                         palette = palette,
                         fontFamily = fontFamily,
+                        title = "L1/R1 Always Switch Tabs: ${if (l1r1TabSwitch) "ON" else "OFF"}",
+                        subtitle = "When ON, pressing L1 or R1 switches pages immediately from anywhere",
+                        onClick = onToggleL1R1TabSwitch,
+                    )
+                }
+                item {
+                    RetroListRow(
+                        palette = palette,
+                        fontFamily = fontFamily,
                         title = "Swap A/B and X/Y (Nintendo Layout): ${if (swapButtons) "ON" else "OFF"}",
                         subtitle = "Swaps confirm/back button hints and controller back key",
                         onClick = onToggleSwapButtons,
@@ -2145,7 +2211,7 @@ private fun SystemTileCard(
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.04f else 1f, tween(110), label = "sysScale")
+    val scale by animateFloatAsState(if (focused) 1.035f else 1f, tween(100), label = "sysScale")
     val shape = RoundedCornerShape(palette.radiusDp.dp)
     Column(
         modifier = Modifier
@@ -2156,7 +2222,7 @@ private fun SystemTileCard(
             .background(if (focused) palette.surfaceSelected else palette.surface)
             .border(
                 width = if (focused) 3.dp else 1.dp,
-                color = if (focused) accent else palette.dim.copy(alpha = 0.22f),
+                color = if (focused) palette.accents[3] else palette.dim.copy(alpha = 0.22f),
                 shape = shape,
             )
             .onFocusChanged { focused = it.isFocused }
@@ -2197,7 +2263,7 @@ private fun SettingsTileCard(
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.025f else 1f, tween(110), label = "setScale")
+    val scale by animateFloatAsState(if (focused) 1.035f else 1f, tween(100), label = "setScale")
     val shape = RoundedCornerShape(palette.radiusDp.dp)
     Row(
         modifier = Modifier
@@ -2207,8 +2273,8 @@ private fun SettingsTileCard(
             .clip(shape)
             .background(if (focused) palette.surfaceSelected else palette.surface)
             .border(
-                width = if (focused) 2.5.dp else 1.dp,
-                color = if (focused) accent else palette.dim.copy(alpha = 0.22f),
+                width = if (focused) 3.dp else 1.dp,
+                color = if (focused) palette.accents[3] else palette.dim.copy(alpha = 0.22f),
                 shape = shape,
             )
             .onFocusChanged { focused = it.isFocused }
@@ -2247,7 +2313,7 @@ private fun GameTileCard(
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) 1.045f else 1f, tween(110), label = "tileScale")
+    val scale by animateFloatAsState(if (focused) 1.035f else 1f, tween(100), label = "tileScale")
     val shape = RoundedCornerShape(palette.radiusDp.dp)
     val coverBitmap by produceState<Bitmap?>(initialValue = null, key1 = coverPath) {
         value = if (coverPath != null) {
@@ -2264,7 +2330,7 @@ private fun GameTileCard(
             .background(if (focused) palette.surfaceSelected else palette.surface)
             .border(
                 width = if (focused) 3.dp else 1.dp,
-                color = if (focused) accent else palette.dim.copy(alpha = 0.22f),
+                color = if (focused) palette.accents[3] else palette.dim.copy(alpha = 0.22f),
                 shape = shape,
             )
             .onFocusChanged { focused = it.isFocused }
@@ -2330,6 +2396,7 @@ private fun RetroListRow(
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (focused) 1.018f else 1f, tween(100), label = "rowScale")
     val shape = RoundedCornerShape(palette.radiusDp.dp)
     val coverBitmap by produceState<Bitmap?>(initialValue = null, key1 = coverPath) {
         value = if (coverPath != null) {
@@ -2341,10 +2408,11 @@ private fun RetroListRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(shape)
             .background(if (focused) palette.surfaceSelected else palette.surface)
             .border(
-                width = if (focused) 2.dp else 1.dp,
+                width = if (focused) 3.dp else 1.dp,
                 color = if (focused) palette.accents[3] else palette.dim.copy(alpha = 0.18f),
                 shape = shape,
             )
@@ -2539,45 +2607,41 @@ private fun GameDetailOverlay(
                 Text("Played: ${playCount}x", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp)
                 Spacer(Modifier.height(4.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(palette.accents[3])
-                            .clickable(onClick = onLaunch)
-                            .padding(horizontal = 20.dp, vertical = 10.dp)
-                    ) {
-                        Text("Play", color = palette.onAccent, fontFamily = fontFamily, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (isFavorite) palette.accents[0] else palette.surfaceSelected)
-                            .border(1.dp, palette.dim.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
-                            .clickable(onClick = onToggleFavorite)
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                    ) {
-                        Text(if (isFavorite) "★ Fav" else "☆ Fav", color = if (isFavorite) palette.onAccent else palette.text, fontFamily = fontFamily, fontSize = 13.sp)
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (isPinnedHome) palette.accents[2] else palette.surfaceSelected)
-                            .border(1.dp, palette.dim.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
-                            .clickable(onClick = onTogglePinHome)
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                    ) {
-                        Text(if (isPinnedHome) "✓ Pinned" else "+ Home", color = if (isPinnedHome) palette.onAccent else palette.text, fontFamily = fontFamily, fontSize = 13.sp)
-                    }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(palette.surface)
-                            .border(1.dp, palette.dim.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
-                            .clickable(onClick = onDismiss)
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                    ) {
-                        Text("Close", color = palette.sub, fontFamily = fontFamily, fontSize = 13.sp)
-                    }
+                    FocusableChip(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        label = "Play",
+                        bgColor = palette.accents[3],
+                        textColor = palette.onAccent,
+                        bold = true,
+                        horizontalPad = 20,
+                        verticalPad = 10,
+                        onClick = onLaunch,
+                    )
+                    FocusableChip(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        label = if (isFavorite) "★ Fav" else "☆ Fav",
+                        bgColor = if (isFavorite) palette.accents[0] else palette.surfaceSelected,
+                        textColor = if (isFavorite) palette.onAccent else palette.text,
+                        onClick = onToggleFavorite,
+                    )
+                    FocusableChip(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        label = if (isPinnedHome) "✓ Pinned" else "+ Home",
+                        bgColor = if (isPinnedHome) palette.accents[2] else palette.surfaceSelected,
+                        textColor = if (isPinnedHome) palette.onAccent else palette.text,
+                        onClick = onTogglePinHome,
+                    )
+                    FocusableChip(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        label = "Close",
+                        bgColor = palette.surface,
+                        textColor = palette.sub,
+                        onClick = onDismiss,
+                    )
                 }
                 if (collections.isNotEmpty()) {
                     Spacer(Modifier.height(2.dp))
@@ -2588,31 +2652,66 @@ private fun GameDetailOverlay(
                     ) {
                         collections.forEach { (colName, keys) ->
                             val inCol = game.key in keys
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (inCol) palette.accents[1] else palette.surface)
-                                    .border(
-                                        1.dp,
-                                        if (inCol) palette.accents[1] else palette.dim.copy(alpha = 0.35f),
-                                        RoundedCornerShape(8.dp),
-                                    )
-                                    .clickable { onToggleCollection(colName) }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                            ) {
-                                Text(
-                                    if (inCol) "✓ $colName" else "+ $colName",
-                                    color = if (inCol) palette.onAccent else palette.text,
-                                    fontFamily = fontFamily,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (inCol) FontWeight.Bold else FontWeight.Normal,
-                                )
-                            }
+                            FocusableChip(
+                                palette = palette,
+                                fontFamily = fontFamily,
+                                label = if (inCol) "✓ $colName" else "+ $colName",
+                                bgColor = if (inCol) palette.accents[1] else palette.surface,
+                                textColor = if (inCol) palette.onAccent else palette.text,
+                                bold = inCol,
+                                horizontalPad = 12,
+                                verticalPad = 6,
+                                fontSize = 12,
+                                onClick = { onToggleCollection(colName) },
+                            )
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun FocusableChip(
+    palette: PortalThemePalette,
+    fontFamily: FontFamily,
+    label: String,
+    bgColor: Color,
+    textColor: Color,
+    bold: Boolean = false,
+    horizontalPad: Int = 14,
+    verticalPad: Int = 10,
+    fontSize: Int = 13,
+    onClick: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (focused) 1.035f else 1f, tween(100), label = "chipScale")
+    val shape = RoundedCornerShape(palette.radiusDp.dp.coerceAtMost(10.dp))
+    Box(
+        modifier = Modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(shape)
+            .background(bgColor)
+            .border(
+                width = if (focused) 3.dp else 1.dp,
+                color = if (focused) palette.accents[3] else palette.dim.copy(alpha = 0.35f),
+                shape = shape,
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .clickable(onClick = onClick)
+            .padding(horizontal = horizontalPad.dp, vertical = verticalPad.dp)
+    ) {
+        Text(
+            label,
+            color = textColor,
+            fontFamily = fontFamily,
+            fontSize = fontSize.sp,
+            fontWeight = if (bold || focused) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
 

@@ -68,6 +68,7 @@ class MainActivity : ComponentActivity() {
     private var hapticsEnabled = mutableStateOf(true)
     private var pinnedHomeKeys = mutableStateOf<Set<String>>(emptySet())
     private var swapButtons = mutableStateOf(false)
+    private var l1r1TabSwitch = mutableStateOf(true)
     private var showOnboarding = mutableStateOf(false)
     private var collections = mutableStateOf<Map<String, Set<String>>>(emptyMap())
     private var raUsername = mutableStateOf("")
@@ -157,6 +158,7 @@ class MainActivity : ComponentActivity() {
         hapticsEnabled.value = prefs.getBoolean("haptics_enabled", true)
         pinnedHomeKeys.value = prefs.getStringSet("pinned_home_keys", emptySet())?.toSet() ?: emptySet()
         swapButtons.value = prefs.getBoolean("swap_buttons", false)
+        l1r1TabSwitch.value = prefs.getBoolean("l1r1_tab_switch", true)
         showOnboarding.value = !prefs.getBoolean("onboarding_done", false)
         overlayEnabled.value = prefs.getBoolean("overlay_enabled", false)
         overlayHotkey.value = prefs.getString("overlay_hotkey", "l3_r3") ?: "l3_r3"
@@ -236,6 +238,13 @@ class MainActivity : ComponentActivity() {
                     swapButtons.value = next
                     prefs.edit().putBoolean("swap_buttons", next).apply()
                     statusMessage.value = if (next) "Button layout: Nintendo (A/B & X/Y swapped)" else "Button layout: Standard"
+                },
+                l1r1TabSwitch = l1r1TabSwitch.value,
+                onToggleL1R1TabSwitch = {
+                    val next = !l1r1TabSwitch.value
+                    l1r1TabSwitch.value = next
+                    prefs.edit().putBoolean("l1r1_tab_switch", next).apply()
+                    statusMessage.value = "L1/R1 tab switching: ${if (next) "ON" else "OFF"}"
                 },
                 showOnboarding = showOnboarding.value,
                 onCompleteOnboarding = {
