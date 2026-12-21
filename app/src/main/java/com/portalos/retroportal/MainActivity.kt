@@ -54,6 +54,9 @@ class MainActivity : ComponentActivity() {
     private var scraping = mutableStateOf(false)
     private var scrapeStatus = mutableStateOf<String?>(null)
     private var favorites = mutableStateOf<Set<String>>(emptySet())
+    private var hiddenSystems = mutableStateOf<Set<String>>(emptySet())
+    private var autoHideEmpty = mutableStateOf(true)
+    private var installedStandaloneIds = mutableStateOf<Set<String>>(emptySet())
     private var recentKeys = mutableStateOf<List<String>>(emptyList())
     private var installedApps = mutableStateOf<List<InstalledApp>>(emptyList())
     private var iconPacks = mutableStateOf<List<IconPackInfo>>(emptyList())
@@ -109,6 +112,8 @@ class MainActivity : ComponentActivity() {
         activeTheme.value = PortalThemes.byId(prefs.getString("theme_id", "portal"))
         activeIconPackPkg.value = prefs.getString("icon_pack_pkg", null)?.takeIf { it.isNotBlank() }
         favorites.value = prefs.getStringSet("favorites", emptySet())?.toSet() ?: emptySet()
+        hiddenSystems.value = prefs.getStringSet("hidden_systems", emptySet())?.toSet() ?: emptySet()
+        autoHideEmpty.value = prefs.getBoolean("auto_hide_empty", true)
         recentKeys.value = prefs.getString("recent_keys", "")
             ?.split('\n')?.filter { it.isNotBlank() } ?: emptyList()
 
@@ -157,6 +162,9 @@ class MainActivity : ComponentActivity() {
                 gamesBySystem = gamesBySystem.value,
                 coverPaths = coverPaths.value,
                 favorites = favorites.value,
+                hiddenSystems = hiddenSystems.value,
+                autoHideEmpty = autoHideEmpty.value,
+                installedStandaloneIds = installedStandaloneIds.value,
                 recentKeys = recentKeys.value,
                 installedApps = installedApps.value,
                 iconPacks = iconPacks.value,
@@ -179,6 +187,31 @@ class MainActivity : ComponentActivity() {
                 onToggleDeviceWideScan = { toggleDeviceWideScan() },
                 onRescanRoms = { scanLibrary() },
                 onScrapeCovers = { startCoverScrape() },
+                onToggleAutoHideEmpty = {
+                    val next = !autoHideEmpty.value
+                    autoHideEmpty.value = next
+                    prefs.edit().putBoolean("auto_hide_empty", next).apply()
+                    statusMessage.value = "Auto-hide empty systems: ${if (next) "ON" else "OFF"}"
+                },
+                onToggleHideSystem = { sysId ->
+                    val next = hiddenSystems.value.toMutableSet()
+                    val removed = !next.add(sysId)
+                    if (removed) next.remove(sysId)
+                    hiddenSystems.value = next
+                    prefs.edit().putStringSet("hidden_systems", next).apply()
+                    statusMessage.value = if (removed) "Shown: $sysId" else "Hidden: $sysId"
+                },
+                onOpenSystemApp = { spec ->
+                    val preferred = emulatorOverrides.value[spec.id]
+                    val pkg = listOfNotNull(preferred).firstOrNull { packageManager.getLaunchIntentForPackage(it) != null }
+                        ?: spec.standalonePackages.firstOrNull { packageManager.getLaunchIntentForPackage(it) != null }
+                    if (pkg != null && AppLauncher.launchApp(this, pkg)) {
+                        bgmPlayer.pause()
+                        statusMessage.value = "Launching ${spec.name}..."
+                    } else {
+                        statusMessage.value = "${spec.name} is not installed"
+                    }
+                },
                 onToggleFavorite = { game ->
                     val next = favorites.value.toMutableSet()
                     if (!next.add(game.key)) next.remove(game.key)
@@ -307,10 +340,13 @@ class MainActivity : ComponentActivity() {
 
     private fun refreshEmulators() {
         val map = mutableMapOf<String, List<Pair<String, String>>>()
+        val standalone = mutableSetOf<String>()
         for (spec in RetroSystems.all) {
             map[spec.id] = AppLauncher.availableEmulatorsFor(this, spec)
+            if (AppLauncher.isAnyStandaloneInstalled(this, spec)) standalone.add(spec.id)
         }
         availableEmulators.value = map
+        installedStandaloneIds.value = standalone
     }
 
     private fun hasAllFilesAccess(): Boolean =

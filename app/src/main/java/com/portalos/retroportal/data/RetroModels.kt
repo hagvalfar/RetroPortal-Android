@@ -19,6 +19,7 @@ data class RetroSystemSpec(
     val accentIndex: Int = 3,
     val retroArchCore: String? = null,
     val standalonePackages: List<String> = emptyList(),
+    val showWhenAppInstalled: Boolean = false,
 )
 
 data class RetroGame(
@@ -63,6 +64,10 @@ object RetroSystems {
         RetroSystemSpec("GG", "Sega Game Gear", "GG", listOf("GG"), setOf(".gg", ".zip", ".7z"), 1, "genesis_plus_gx_libretro_android.so"),
         RetroSystemSpec("PCE", "PC Engine", "PCE", listOf("PCE", "TG16"), setOf(".pce", ".chd", ".cue", ".zip"), 1, "mednafen_pce_fast_libretro_android.so"),
         RetroSystemSpec("ARCADE", "Arcade / Neo Geo", "ARCADE", listOf("ARCADE", "FBNEO", "NEOGEO"), setOf(".zip", ".7z"), 0, "fbneo_libretro_android.so"),
+        RetroSystemSpec("EASYRPG", "EasyRPG (RM2k/2k3)", "RM2K", listOf("EASYRPG", "RPG2000", "RPG2003", "RM2K", "RM2K3"), setOf(".ldb", ".zip", ".easyrpg"), 2, "easyrpg_libretro_android.so", listOf("org.easyrpg.player"), showWhenAppInstalled = true),
+        RetroSystemSpec("JOIPLAY", "JoiPlay (RPG Maker)", "JOI", listOf("JOIPLAY", "RPGMAKER", "RPGXP", "RPGVX", "RPGVXACE", "RENPY"), setOf(".exe", ".ini", ".rxdata", ".rvdata", ".rvdata2", ".rpa"), 1, null, listOf("cyou.joiplay.joiplay"), showWhenAppInstalled = true),
+        RetroSystemSpec("GAMENATIVE", "GameNative (PC / Steam)", "PC", listOf("GAMENATIVE", "PC"), setOf(".exe", ".lnk", ".desktop", ".sh"), 3, null, listOf("app.gamenative"), showWhenAppInstalled = true),
+        RetroSystemSpec("DROIDDECK", "DroidDeck (SteamOS)", "DECK", listOf("DROIDDECK", "STEAM"), setOf(".exe", ".lnk", ".desktop", ".sh"), 3, null, listOf("com.droiddeck.launcher", "com.antutu.benchmark.full", "com.tencent.ig", "com.ludashi.benchmark"), showWhenAppInstalled = true),
     )
 
     val skippedDirs = setOf("imgs", "images", "media", "boxart", "covers", "saves", "states", "bios")
@@ -112,6 +117,9 @@ object AppLauncher {
             .sortedBy { it.label.lowercase() }
             .toList()
     }
+
+    fun isAnyStandaloneInstalled(context: Context, spec: RetroSystemSpec): Boolean =
+        spec.standalonePackages.any { context.packageManager.getLaunchIntentForPackage(it) != null }
 
     fun availableEmulatorsFor(context: Context, spec: RetroSystemSpec): List<Pair<String, String>> {
         val pm = context.packageManager

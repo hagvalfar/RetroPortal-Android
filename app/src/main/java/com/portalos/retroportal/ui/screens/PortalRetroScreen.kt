@@ -87,6 +87,9 @@ fun PortalRetroScreen(
     gamesBySystem: Map<String, List<RetroGame>>,
     coverPaths: Map<String, String>,
     favorites: Set<String>,
+    hiddenSystems: Set<String>,
+    autoHideEmpty: Boolean,
+    installedStandaloneIds: Set<String>,
     recentKeys: List<String>,
     installedApps: List<InstalledApp>,
     iconPacks: List<IconPackInfo>,
@@ -110,6 +113,9 @@ fun PortalRetroScreen(
     onRescanRoms: () -> Unit,
     onScrapeCovers: () -> Unit,
     onToggleFavorite: (RetroGame) -> Unit,
+    onToggleAutoHideEmpty: () -> Unit,
+    onToggleHideSystem: (String) -> Unit,
+    onOpenSystemApp: (RetroSystemSpec) -> Unit,
     onLaunchGame: (RetroSystemSpec, RetroGame) -> Unit,
     onLaunchApp: (InstalledApp) -> Unit,
     onSelectTheme: (PortalThemePalette) -> Unit,
@@ -268,8 +274,13 @@ fun PortalRetroScreen(
                         gamesBySystem = gamesBySystem,
                         coverPaths = coverPaths,
                         favorites = favorites,
+                        hiddenSystems = hiddenSystems,
+                        autoHideEmpty = autoHideEmpty,
+                        installedStandaloneIds = installedStandaloneIds,
                         selectedSystem = selectedSystem,
                         onSelectSystem = { selectedSystem = it },
+                        onToggleHideSystem = onToggleHideSystem,
+                        onOpenSystemApp = onOpenSystemApp,
                         onToggleFavorite = onToggleFavorite,
                         onLaunchGame = onLaunchGame,
                     )
@@ -304,6 +315,10 @@ fun PortalRetroScreen(
                         coverCount = coverPaths.size,
                         totalGames = gamesBySystem.values.sumOf { it.size },
                         totalSystems = gamesBySystem.size,
+                        hiddenSystems = hiddenSystems,
+                        autoHideEmpty = autoHideEmpty,
+                        onToggleAutoHideEmpty = onToggleAutoHideEmpty,
+                        onToggleHideSystem = onToggleHideSystem,
                         onSelectTheme = onSelectTheme,
                         onSelectIconPack = onSelectIconPack,
                         onCycleEmulator = onCycleEmulator,
@@ -331,8 +346,10 @@ fun PortalRetroScreen(
             ) {
                 Text("L1/R1: Tab", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp)
                 Text("A: Open / Launch", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp)
+                if (activeTab == PortalTab.GAMES) {
+                    Text(if (selectedSystem != null) "X: Favorite" else "X: Hide system", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp)
+                }
                 if (activeTab == PortalTab.GAMES && selectedSystem != null) {
-                    Text("X: Favorite", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp)
                     Text("Y: Sort", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp)
                 }
                 Text("B: Back", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp)
@@ -459,30 +476,66 @@ private fun GamesTab(
     gamesBySystem: Map<String, List<RetroGame>>,
     coverPaths: Map<String, String>,
     favorites: Set<String>,
+    hiddenSystems: Set<String>,
+    autoHideEmpty: Boolean,
+    installedStandaloneIds: Set<String>,
     selectedSystem: RetroSystemSpec?,
     onSelectSystem: (RetroSystemSpec) -> Unit,
+    onToggleHideSystem: (String) -> Unit,
+    onOpenSystemApp: (RetroSystemSpec) -> Unit,
     onToggleFavorite: (RetroGame) -> Unit,
     onLaunchGame: (RetroSystemSpec, RetroGame) -> Unit,
 ) {
     var query by remember(selectedSystem) { mutableStateOf("") }
     var sortMode by remember(selectedSystem) { mutableStateOf(GameSort.AZ) }
 
+    val visibleSystems = remember(gamesBySystem, hiddenSystems, autoHideEmpty, installedStandaloneIds) {
+        RetroSystems.all.filter { spec ->
+            if (spec.id in hiddenSystems) return@filter false
+            if (!autoHideEmpty) return@filter true
+            val hasGames = (gamesBySystem[spec.id]?.size ?: 0) > 0
+            val appReady = spec.showWhenAppInstalled && spec.id in installedStandaloneIds
+            hasGames || appReady
+        }
+    }
+
     if (selectedSystem == null) {
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(4),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            items(RetroSystems.all) { spec ->
-                val count = gamesBySystem[spec.id]?.size ?: 0
-                RetroCard(
-                    palette = palette,
-                    fontFamily = fontFamily,
-                    accent = palette.accents[spec.accentIndex % palette.accents.size],
-                    title = spec.shortName,
-                    subtitle = "${spec.name} • $count",
-                    onClick = { onSelectSystem(spec) },
-                )
+        if (visibleSystems.isEmpty()) {
+            EmptyHint(palette, fontFamily, "No games found yet. Open System → Library & Storage to scan (or disable Auto-Hide).")
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(4),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(visibleSystems, key = { it.id }) { spec ->
+                    val count = gamesBySystem[spec.id]?.size ?: 0
+                    val sub = when {
+                        count > 0 -> "${spec.name} • $count"
+                        spec.showWhenAppInstalled && spec.id in installedStandaloneIds -> "${spec.name} • App ready"
+                        else -> "${spec.name} • 0"
+                    }
+                    RetroCard(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        accent = palette.accents[spec.accentIndex % palette.accents.size],
+                        title = spec.shortName,
+                        subtitle = sub,
+                        onKeyEvent = { ev ->
+                            if (ev.type == KeyEventType.KeyDown && ev.key == Key.ButtonX) {
+                                onToggleHideSystem(spec.id)
+                                true
+                            } else false
+                        },
+                        onClick = {
+                            if (count == 0 && spec.showWhenAppInstalled && spec.id in installedStandaloneIds) {
+                                onOpenSystemApp(spec)
+                            } else {
+                                onSelectSystem(spec)
+                            }
+                        },
+                    )
+                }
             }
         }
     } else {
@@ -660,6 +713,10 @@ private fun SystemTab(
     coverCount: Int,
     totalGames: Int,
     totalSystems: Int,
+    hiddenSystems: Set<String>,
+    autoHideEmpty: Boolean,
+    onToggleAutoHideEmpty: () -> Unit,
+    onToggleHideSystem: (String) -> Unit,
     onSelectTheme: (PortalThemePalette) -> Unit,
     onSelectIconPack: (String?) -> Unit,
     onCycleEmulator: (RetroSystemSpec) -> Unit,
@@ -745,6 +802,25 @@ private fun SystemTab(
                         title = if (scanning) "Scanning ROMs..." else "Rescan ROMs (recursive, 3 levels)",
                         subtitle = "Cached: $totalGames games across $totalSystems systems",
                         onClick = onRescanRoms,
+                    )
+                }
+                item {
+                    RetroListRow(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        title = "Auto-Hide Empty Systems: ${if (autoHideEmpty) "ON" else "OFF"}",
+                        subtitle = "Hide emulators with 0 games (EasyRPG/JoiPlay/GameNative/DroidDeck stay visible if installed)",
+                        onClick = onToggleAutoHideEmpty,
+                    )
+                }
+                items(RetroSystems.all, key = { "hide_${it.id}" }) { spec ->
+                    val hidden = spec.id in hiddenSystems
+                    RetroListRow(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        title = if (hidden) "Hidden: ${spec.name}" else "Visible: ${spec.name}",
+                        subtitle = "Tap / press A to ${if (hidden) "show" else "hide"} in Games tab",
+                        onClick = { onToggleHideSystem(spec.id) },
                     )
                 }
             }
@@ -921,6 +997,7 @@ private fun RetroCard(
     title: String,
     subtitle: String,
     coverPath: String? = null,
+    onKeyEvent: ((KeyEvent) -> Boolean)? = null,
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -944,6 +1021,7 @@ private fun RetroCard(
                 shape = shape,
             )
             .onFocusChanged { focused = it.isFocused }
+            .let { mod -> if (onKeyEvent != null) mod.onPreviewKeyEvent(onKeyEvent) else mod }
             .focusable()
             .clickable(onClick = onClick)
     ) {

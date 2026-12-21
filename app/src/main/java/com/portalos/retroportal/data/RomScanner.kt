@@ -145,9 +145,38 @@ object RomScanner {
             if (name.isEmpty() || name.startsWith(".")) continue
             val lowName = name.lowercase()
 
+            val matchedSpec = folderToSystem[lowName]
             if (entry.isDirectory) {
                 if (lowName in deviceSkippedDirs) continue
-                val matchedSpec = folderToSystem[lowName]
+                // Folder-based game detection for EasyRPG (RPG_RT.ldb) & JoiPlay (Game.exe / Game.ini)
+                if (activeSpec?.id == "EASYRPG" || activeSpec?.id == "JOIPLAY") {
+                    val hasEasyRpg = activeSpec.id == "EASYRPG" &&
+                        (File(entry, "RPG_RT.ldb").exists() || File(entry, "rpg_rt.ldb").exists())
+                    val hasJoiPlay = activeSpec.id == "JOIPLAY" &&
+                        (File(entry, "Game.exe").exists() || File(entry, "Game.ini").exists() ||
+                         File(entry, "game.ini").exists() || File(entry, "index.html").exists())
+                    if (hasEasyRpg || hasJoiPlay) {
+                        val canon = runCatching { entry.canonicalPath }.getOrDefault(entry.absolutePath)
+                        if (seenPaths.add(canon)) {
+                            val marker = when {
+                                File(entry, "RPG_RT.ldb").exists() -> File(entry, "RPG_RT.ldb")
+                                File(entry, "Game.exe").exists() -> File(entry, "Game.exe")
+                                File(entry, "Game.ini").exists() -> File(entry, "Game.ini")
+                                File(entry, "index.html").exists() -> File(entry, "index.html")
+                                else -> entry
+                            }
+                            results.getOrPut(activeSpec.id) { mutableListOf() }.add(
+                                RetroGame(
+                                    title = cleanTitle(name),
+                                    systemId = activeSpec.id,
+                                    uri = Uri.fromFile(marker),
+                                    fileName = name,
+                                )
+                            )
+                        }
+                        continue
+                    }
+                }
                 when {
                     // Entering a known system folder (e.g. /Roms/GBA or /GBA): scan up to 3 levels inside it
                     matchedSpec != null -> {
