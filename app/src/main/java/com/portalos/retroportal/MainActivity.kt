@@ -13,6 +13,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -51,6 +52,7 @@ import kotlinx.coroutines.withContext
 class MainActivity : ComponentActivity() {
     private val prefs by lazy { getSharedPreferences("retroportal", MODE_PRIVATE) }
     private lateinit var bgmPlayer: BgmPlayer
+    private var globalKeyHandler: ((KeyEvent) -> Boolean)? = null
 
     private var romTreeUri = mutableStateOf<Uri?>(null)
     private var deviceWideScan = mutableStateOf(false)
@@ -694,8 +696,27 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 },
+                onRegisterKeyHandler = { handler -> globalKeyHandler = handler },
             )
         }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (showOnboarding.value) return super.dispatchKeyEvent(event)
+        val code = event.keyCode
+        val isL1R1 = (code == KeyEvent.KEYCODE_BUTTON_L1 || code == KeyEvent.KEYCODE_BUTTON_R1) && l1r1TabSwitch.value
+        val isOtherGlobal = code == KeyEvent.KEYCODE_BUTTON_START ||
+            code == KeyEvent.KEYCODE_BUTTON_SELECT ||
+            code == KeyEvent.KEYCODE_BUTTON_R2 ||
+            (!swapButtons.value && code == KeyEvent.KEYCODE_BUTTON_B)
+        if (isL1R1 || isOtherGlobal) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                if (globalKeyHandler?.invoke(event) == true) return true
+            } else if (event.action == KeyEvent.ACTION_UP) {
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onResume() {

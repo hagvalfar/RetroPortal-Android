@@ -32,8 +32,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -45,6 +45,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -224,6 +225,7 @@ fun PortalRetroScreen(
     onCycleCpuMode: () -> Unit,
     onCycleFanMode: () -> Unit,
     onTakeQuickScreenshot: () -> Unit,
+    onRegisterKeyHandler: ((android.view.KeyEvent) -> Boolean) -> Unit = {},
 ) {
     var activeTab by remember { mutableStateOf(PortalTab.HOME) }
     var selectedSystem by remember { mutableStateOf<RetroSystemSpec?>(null) }
@@ -233,11 +235,21 @@ fun PortalRetroScreen(
     var showGlobalSearch by remember { mutableStateOf(false) }
     var showQuickSettings by remember { mutableStateOf(false) }
     var detailGame by remember { mutableStateOf<Pair<RetroSystemSpec, RetroGame>?>(null) }
-    val rootFocusRequester = remember { FocusRequester() }
-    LaunchedEffect(showQuickSettings, showGlobalSearch, detailGame, activeTab) {
-        if (!showQuickSettings && !showGlobalSearch && detailGame == null) {
-            delay(40L)
-            runCatching { rootFocusRequester.requestFocus() }
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(
+        activeTab,
+        selectedSystem,
+        systemSection,
+        showAndroidGames,
+        showQuickSettings,
+        showGlobalSearch,
+        detailGame,
+        showOnboarding,
+    ) {
+        if (!showOnboarding) {
+            delay(60L)
+            focusManager.clearFocus(force = true)
+            focusManager.moveFocus(FocusDirection.Next)
         }
     }
     val haptics = LocalHapticFeedback.current
@@ -290,57 +302,77 @@ fun PortalRetroScreen(
 
     val backKey = if (swapButtons) Key.ButtonA else Key.ButtonB
 
+    val keyHandlerState = rememberUpdatedState<(android.view.KeyEvent) -> Boolean> { ev ->
+        when (ev.keyCode) {
+            android.view.KeyEvent.KEYCODE_BUTTON_SELECT -> {
+                tick()
+                showQuickSettings = false
+                showGlobalSearch = !showGlobalSearch
+                true
+            }
+            android.view.KeyEvent.KEYCODE_BUTTON_START -> {
+                if (!showOnboarding) {
+                    tick()
+                    showGlobalSearch = false
+                    showQuickSettings = !showQuickSettings
+                    true
+                } else false
+            }
+            android.view.KeyEvent.KEYCODE_BUTTON_R2 -> {
+                launchRandomGame()
+                true
+            }
+            android.view.KeyEvent.KEYCODE_BUTTON_L1 -> {
+                if (!showOnboarding && l1r1TabSwitch) {
+                    tick()
+                    val tabs = PortalTab.entries
+                    activeTab = tabs[(activeTab.ordinal + tabs.size - 1) % tabs.size]
+                    selectedSystem = null
+                    showAndroidGames = false
+                    systemSection = null
+                    detailGame = null
+                    showGlobalSearch = false
+                    showQuickSettings = false
+                    true
+                } else false
+            }
+            android.view.KeyEvent.KEYCODE_BUTTON_R1 -> {
+                if (!showOnboarding && l1r1TabSwitch) {
+                    tick()
+                    val tabs = PortalTab.entries
+                    activeTab = tabs[(activeTab.ordinal + 1) % tabs.size]
+                    selectedSystem = null
+                    showAndroidGames = false
+                    systemSection = null
+                    detailGame = null
+                    showGlobalSearch = false
+                    showQuickSettings = false
+                    true
+                } else false
+            }
+            android.view.KeyEvent.KEYCODE_BUTTON_B -> {
+                if (!swapButtons) {
+                    handleBack()
+                    true
+                } else false
+            }
+            else -> false
+        }
+    }
+    DisposableEffect(Unit) {
+        onRegisterKeyHandler { ev -> keyHandlerState.value(ev) }
+        onDispose { onRegisterKeyHandler { false } }
+    }
+
     BackHandler(enabled = true) { handleBack() }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(palette.bgTop, palette.bgBottom)))
-            .focusRequester(rootFocusRequester)
-            .focusable()
             .onPreviewKeyEvent { ev ->
                 if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (ev.key) {
-                    Key.ButtonSelect -> {
-                        tick()
-                        showGlobalSearch = !showGlobalSearch
-                        true
-                    }
-                    Key.ButtonStart -> {
-                        if (!showOnboarding) {
-                            tick()
-                            showQuickSettings = !showQuickSettings
-                            true
-                        } else false
-                    }
-                    Key.ButtonR2 -> {
-                        launchRandomGame()
-                        true
-                    }
-                    Key.ButtonL1 -> {
-                        if (!showOnboarding && l1r1TabSwitch) {
-                            tick()
-                            val tabs = PortalTab.entries
-                            activeTab = tabs[(activeTab.ordinal + tabs.size - 1) % tabs.size]
-                            selectedSystem = null
-                            systemSection = null
-                            detailGame = null
-                            showGlobalSearch = false
-                            true
-                        } else false
-                    }
-                    Key.ButtonR1 -> {
-                        if (!showOnboarding && l1r1TabSwitch) {
-                            tick()
-                            val tabs = PortalTab.entries
-                            activeTab = tabs[(activeTab.ordinal + 1) % tabs.size]
-                            selectedSystem = null
-                            systemSection = null
-                            detailGame = null
-                            showGlobalSearch = false
-                            true
-                        } else false
-                    }
                     Key.Back, Key.Escape, backKey -> {
                         handleBack()
                         true
@@ -406,6 +438,7 @@ fun PortalRetroScreen(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(pillRadius))
                                 .background(if (selected) palette.accents[3] else Color.Transparent)
+                                .focusProperties { canFocus = false }
                                 .clickable {
                                     tick()
                                     activeTab = tab
@@ -427,7 +460,7 @@ fun PortalRetroScreen(
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                Box(modifier = Modifier.clickable { tick(); showQuickSettings = true }) {
+                Box(modifier = Modifier.focusProperties { canFocus = false }.clickable { tick(); showQuickSettings = true }) {
                     StatusIndicators(effPalette, deviceStatus, clockText, fontFamily)
                 }
             }
@@ -860,7 +893,7 @@ private fun HintPill(
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
-        modifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier,
+        modifier = if (onClick != null) Modifier.focusProperties { canFocus = false }.clickable(onClick = onClick) else Modifier,
     ) {
         Box(
             modifier = Modifier
@@ -3129,6 +3162,7 @@ private fun GlobalSearchOverlay(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black.copy(alpha = 0.72f))
+            .focusProperties { canFocus = false }
             .clickable(onClick = onDismiss)
             .padding(32.dp),
         contentAlignment = Alignment.Center,
@@ -3140,13 +3174,14 @@ private fun GlobalSearchOverlay(
                 .clip(RoundedCornerShape(16.dp))
                 .background(palette.bgTop)
                 .border(2.dp, palette.accents[3], RoundedCornerShape(16.dp))
+                .focusProperties { canFocus = false }
                 .clickable {}
                 .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                 Text("Global Search (Games & Apps)", color = palette.text, fontFamily = fontFamily, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text("Close", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onDismiss))
+                Text("Close", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp, modifier = Modifier.focusProperties { canFocus = false }.clickable(onClick = onDismiss))
             }
             OutlinedTextField(
                 value = query,
@@ -3219,6 +3254,7 @@ private fun GameDetailOverlay(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black.copy(alpha = 0.74f))
+            .focusProperties { canFocus = false }
             .clickable(onClick = onDismiss)
             .padding(28.dp),
         contentAlignment = Alignment.Center,
@@ -3229,6 +3265,7 @@ private fun GameDetailOverlay(
                 .clip(RoundedCornerShape(18.dp))
                 .background(palette.bgTop)
                 .border(2.5.dp, palette.accents[spec.accentIndex % palette.accents.size], RoundedCornerShape(18.dp))
+                .focusProperties { canFocus = false }
                 .clickable {}
                 .padding(22.dp),
             horizontalArrangement = Arrangement.spacedBy(20.dp),
@@ -3864,6 +3901,7 @@ private fun QuickSettingsOverlay(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black.copy(alpha = 0.68f))
+            .focusProperties { canFocus = false }
             .clickable(onClick = onDismiss)
             .padding(horizontal = 22.dp, vertical = 14.dp),
         contentAlignment = Alignment.TopCenter,
@@ -3874,6 +3912,7 @@ private fun QuickSettingsOverlay(
                 .clip(cardShape)
                 .background(Brush.verticalGradient(listOf(palette.bgTop, palette.bgBottom)))
                 .border(2.5.dp, palette.accents[3], cardShape)
+                .focusProperties { canFocus = false }
                 .clickable {}
         ) {
             // RetroPortal-styled Control Center Header
@@ -3898,17 +3937,26 @@ private fun QuickSettingsOverlay(
                         letterSpacing = 1.2.sp,
                     )
                 }
-                FocusableChip(
-                    palette = palette,
-                    fontFamily = fontFamily,
-                    label = "Close",
-                    bgColor = palette.surface,
-                    textColor = palette.sub,
-                    horizontalPad = 12,
-                    verticalPad = 5,
-                    fontSize = 11,
-                    onClick = onDismiss,
-                )
+                val closeShape = RoundedCornerShape(palette.radiusDp.dp.coerceAtMost(10.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(closeShape)
+                        .background(palette.surface)
+                        .border(1.dp, palette.dim.copy(alpha = 0.35f), closeShape)
+                        .focusProperties { canFocus = false }
+                        .clickable(onClick = onDismiss)
+                        .padding(horizontal = 12.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        "Close",
+                        color = palette.sub,
+                        fontFamily = fontFamily,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
 
             // Classic 4-color PortalRetro stripe
@@ -4114,6 +4162,7 @@ private fun QuickSettingsOverlay(
                             .size(width = 48.dp, height = 4.dp)
                             .clip(pillShape)
                             .background(palette.dim.copy(alpha = 0.45f))
+                            .focusProperties { canFocus = false }
                             .clickable(onClick = onDismiss)
                     )
                 }
