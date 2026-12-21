@@ -3,6 +3,8 @@ package com.portalos.retroportal.ui.screens
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -11,14 +13,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -33,12 +36,14 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -60,21 +65,22 @@ import java.util.Date
 import java.util.Locale
 
 enum class PortalTab(val label: String) {
-    RECENT("Recent"),
-    GAMES("Games"),
+    HOME("Home"),
+    GAMES("Systems"),
+    COLLECTIONS("Collections"),
     APPS("Apps"),
-    SYSTEM("System"),
+    SYSTEM("Settings"),
 }
 
-enum class SystemSection(val title: String, val subtitle: String, val accentIdx: Int) {
-    LIBRARY("Library & Storage", "Device-wide scan, ROM folder, cache", 3),
-    COLLECTIONS("Collections", "Custom game lists (Must Play, Co-Op...)", 1),
-    ACHIEVEMENTS("RetroAchievements", "Connect account, points & rank", 0),
-    MEDIA("Covers & Audio", "Boxart scraper, BGM styles, launch sound", 2),
-    THEMES("Themes", "17 PortalRetro & iiSU themes", 1),
-    ICONS("Custom Icon Packs", "Apply Play Store launcher icon packs", 0),
-    EMULATORS("Emulators", "ARMSX2 (PS2), Dolphin, Azahar, RetroArch", 3),
-    ABOUT("System Info", "RG477M 4:3 • Cache & storage overview", 2),
+enum class SystemSection(val title: String, val badge: String, val accentIdx: Int) {
+    APPEARANCE("Appearance", "UI", 1),
+    LIBRARY("Library & Storage", "ROM", 3),
+    COLLECTIONS("Collections", "COL", 2),
+    ACHIEVEMENTS("RetroAchievements", "RA", 0),
+    MEDIA("Covers & Audio", "SFX", 2),
+    INPUT("Input & Controls", "PAD", 1),
+    EMULATORS("Emulators", "EMU", 3),
+    ABOUT("System Info", "INF", 0),
 }
 
 enum class GameSort(val label: String) {
@@ -103,6 +109,10 @@ fun PortalRetroScreen(
     recentKeys: List<String>,
     playCounts: Map<String, Int>,
     hapticsEnabled: Boolean,
+    pinnedHomeKeys: Set<String>,
+    onTogglePinHome: (String) -> Unit,
+    swapButtons: Boolean,
+    onToggleSwapButtons: () -> Unit,
     collections: Map<String, Set<String>>,
     raUsername: String,
     raApiKey: String,
@@ -151,8 +161,9 @@ fun PortalRetroScreen(
     onNextBgmTrack: () -> Unit,
     onToggleLaunchJingle: () -> Unit,
 ) {
-    var activeTab by remember { mutableStateOf(PortalTab.GAMES) }
+    var activeTab by remember { mutableStateOf(PortalTab.HOME) }
     var selectedSystem by remember { mutableStateOf<RetroSystemSpec?>(null) }
+    var selectedCollection by remember { mutableStateOf<String?>(null) }
     var systemSection by remember { mutableStateOf<SystemSection?>(null) }
     var showGlobalSearch by remember { mutableStateOf(false) }
     var detailGame by remember { mutableStateOf<Pair<RetroSystemSpec, RetroGame>?>(null) }
@@ -171,6 +182,7 @@ fun PortalRetroScreen(
 
     val fontFamily = if (palette.pixel) PixelFontFamily else FontFamily.SansSerif
     val radius = palette.radiusDp.dp
+    val pillRadius = if (palette.pixel) 0.dp else 999.dp
 
     val handleBack: () -> Unit = {
         tick()
@@ -179,7 +191,7 @@ fun PortalRetroScreen(
             showGlobalSearch -> showGlobalSearch = false
             systemSection != null -> systemSection = null
             selectedSystem != null -> selectedSystem = null
-            activeTab != PortalTab.GAMES -> activeTab = PortalTab.GAMES
+            activeTab != PortalTab.HOME -> activeTab = PortalTab.HOME
             else -> Unit // Keep launcher open on root screen
         }
     }
@@ -194,6 +206,8 @@ fun PortalRetroScreen(
             detailGame = pool.random()
         }
     }
+
+    val backKey = if (swapButtons) Key.ButtonA else Key.ButtonB
 
     BackHandler(enabled = true) { handleBack() }
 
@@ -229,7 +243,7 @@ fun PortalRetroScreen(
                         systemSection = null
                         true
                     }
-                    Key.Back, Key.ButtonB, Key.Escape -> {
+                    Key.Back, Key.Escape, backKey -> {
                         handleBack()
                         true
                     }
@@ -249,102 +263,122 @@ fun PortalRetroScreen(
         }
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // Header
+            // iiSU-inspired Top Pill Header with PortalRetro branding
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 14.dp),
+                    .padding(horizontal = 22.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "PORTAL RETRO",
-                    color = palette.text,
-                    fontFamily = fontFamily,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.5.sp,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(12.dp)
+                            .clip(RoundedCornerShape(if (palette.pixel) 0.dp else 4.dp))
+                            .background(palette.accents[3])
+                    )
+                    Text(
+                        text = "PORTAL RETRO",
+                        color = palette.text,
+                        fontFamily = fontFamily,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.2.sp,
+                    )
+                }
                 Spacer(Modifier.weight(1f))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(pillRadius))
+                        .background(palette.surface.copy(alpha = 0.85f))
+                        .border(1.dp, palette.dim.copy(alpha = 0.22f), RoundedCornerShape(pillRadius))
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     PortalTab.entries.forEach { tab ->
                         val selected = tab == activeTab
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(radius))
-                                .background(if (selected) palette.surfaceSelected else palette.surface)
-                                .border(
-                                    width = if (selected) 2.dp else 1.dp,
-                                    color = if (selected) palette.accents[3] else palette.dim.copy(alpha = 0.25f),
-                                    shape = RoundedCornerShape(radius),
-                                )
+                                .clip(RoundedCornerShape(pillRadius))
+                                .background(if (selected) palette.accents[3] else Color.Transparent)
                                 .clickable {
+                                    tick()
                                     activeTab = tab
                                     selectedSystem = null
                                     systemSection = null
                                 }
-                                .padding(horizontal = 14.dp, vertical = 7.dp)
+                                .padding(horizontal = 13.dp, vertical = 6.dp)
                         ) {
                             Text(
                                 text = tab.label,
-                                color = if (selected) palette.text else palette.sub,
+                                color = if (selected) palette.onAccent else palette.sub,
                                 fontFamily = fontFamily,
-                                fontSize = 13.sp,
+                                fontSize = 12.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             )
                         }
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(radius))
-                            .background(palette.surface)
-                            .border(1.dp, palette.dim.copy(alpha = 0.35f), RoundedCornerShape(radius))
-                            .clickable { tick(); showGlobalSearch = true }
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                    ) {
-                        Text("Search", color = palette.sub, fontFamily = fontFamily, fontSize = 12.sp)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    HeaderPill(palette, fontFamily, pillRadius, "Search") {
+                        tick()
+                        showGlobalSearch = true
                     }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(radius))
-                            .background(palette.surface)
-                            .border(1.dp, palette.dim.copy(alpha = 0.35f), RoundedCornerShape(radius))
-                            .clickable(onClick = launchRandomGame)
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                    ) {
-                        Text("Random", color = palette.sub, fontFamily = fontFamily, fontSize = 12.sp)
-                    }
+                    HeaderPill(palette, fontFamily, pillRadius, "Random", onClick = launchRandomGame)
                 }
                 Spacer(Modifier.width(12.dp))
                 StatusIndicators(palette, deviceStatus, clockText, fontFamily)
             }
 
-            // 4-color accent stripe
+            // Classic PortalRetro 4-color accent stripe
             Column(modifier = Modifier.fillMaxWidth()) {
                 palette.accents.forEach { color ->
                     Box(modifier = Modifier.fillMaxWidth().height(2.dp).background(color.copy(alpha = 0.85f)))
                 }
             }
 
-            // Content
+            // Main Content
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 16.dp)
+                    .padding(horizontal = 22.dp, vertical = 14.dp)
             ) {
                 when (activeTab) {
-                    PortalTab.RECENT -> RecentTab(
+                    PortalTab.HOME -> HomeTab(
                         palette = palette,
                         fontFamily = fontFamily,
                         gamesBySystem = gamesBySystem,
+                        installedApps = installedApps,
                         coverPaths = coverPaths,
                         favorites = favorites,
                         recentKeys = recentKeys,
                         playCounts = playCounts,
-                        onLaunchGame = { spec, game -> tick(); onLaunchGame(spec, game) },
+                        pinnedHomeKeys = pinnedHomeKeys,
+                        collections = collections,
+                        raSummary = raSummary,
+                        scanning = scanning,
+                        onRescanRoms = { tick(); onRescanRoms() },
+                        onOpenGame = { spec, game -> tick(); detailGame = spec to game },
+                        onLaunchApp = { app -> tick(); onLaunchApp(app) },
+                        onOpenCollection = { colName ->
+                            tick()
+                            selectedCollection = colName
+                            activeTab = PortalTab.COLLECTIONS
+                        },
+                        onOpenSystems = { tick(); activeTab = PortalTab.GAMES },
+                        onOpenAchievements = {
+                            tick()
+                            activeTab = PortalTab.SYSTEM
+                            systemSection = SystemSection.ACHIEVEMENTS
+                        },
                     )
 
                     PortalTab.GAMES -> GamesTab(
@@ -359,25 +393,49 @@ fun PortalRetroScreen(
                         autoHideEmpty = autoHideEmpty,
                         installedStandaloneIds = installedStandaloneIds,
                         selectedSystem = selectedSystem,
-                        onSelectSystem = { selectedSystem = it },
-                        onToggleHideSystem = onToggleHideSystem,
-                        onOpenSystemApp = onOpenSystemApp,
-                        onToggleFavorite = onToggleFavorite,
-                        onLaunchGame = onLaunchGame,
+                        onSelectSystem = { tick(); selectedSystem = it },
+                        onToggleHideSystem = { tick(); onToggleHideSystem(it) },
+                        onOpenSystemApp = { tick(); onOpenSystemApp(it) },
+                        onToggleFavorite = { tick(); onToggleFavorite(it) },
+                        onOpenGame = { spec, game -> tick(); detailGame = spec to game },
+                    )
+
+                    PortalTab.COLLECTIONS -> CollectionsTab(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        gameGridView = gameGridView,
+                        gamesBySystem = gamesBySystem,
+                        coverPaths = coverPaths,
+                        favorites = favorites,
+                        collections = collections,
+                        selectedCollection = selectedCollection,
+                        onSelectCollection = { tick(); selectedCollection = it },
+                        onManageCollections = {
+                            tick()
+                            activeTab = PortalTab.SYSTEM
+                            systemSection = SystemSection.COLLECTIONS
+                        },
+                        onToggleFavorite = { tick(); onToggleFavorite(it) },
+                        onOpenGame = { spec, game -> tick(); detailGame = spec to game },
                     )
 
                     PortalTab.APPS -> AppsTab(
                         palette = palette,
                         fontFamily = fontFamily,
                         installedApps = installedApps,
-                        onLaunchApp = onLaunchApp,
+                        pinnedHomeKeys = pinnedHomeKeys,
+                        onTogglePinApp = { app ->
+                            tick()
+                            onTogglePinHome("app:${app.packageName}")
+                        },
+                        onLaunchApp = { app -> tick(); onLaunchApp(app) },
                     )
 
                     PortalTab.SYSTEM -> SystemTab(
                         palette = palette,
                         fontFamily = fontFamily,
                         section = systemSection,
-                        onOpenSection = { systemSection = it },
+                        onOpenSection = { tick(); systemSection = it },
                         iconPacks = iconPacks,
                         activeIconPackPkg = activeIconPackPkg,
                         emulatorOverrides = emulatorOverrides,
@@ -412,6 +470,8 @@ fun PortalRetroScreen(
                         onToggleLaunchJingle = onToggleLaunchJingle,
                         hapticsEnabled = hapticsEnabled,
                         onToggleHaptics = onToggleHaptics,
+                        swapButtons = swapButtons,
+                        onToggleSwapButtons = onToggleSwapButtons,
                         collections = collections,
                         raUsername = raUsername,
                         raApiKey = raApiKey,
@@ -429,33 +489,40 @@ fun PortalRetroScreen(
                 }
             }
 
-            // Bottom button hints
+            // Bottom iiSU-inspired Controller Hint Bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(palette.surface.copy(alpha = 0.92f))
-                    .padding(horizontal = 24.dp, vertical = 9.dp),
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                    .background(palette.surface.copy(alpha = 0.94f))
+                    .border(1.dp, palette.dim.copy(alpha = 0.14f), RoundedCornerShape(0.dp))
+                    .padding(horizontal = 22.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("L1/R1: Tab", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp)
-                Text("A: Open / Launch", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp)
+                val okBtn = if (swapButtons) "B" else "A"
+                val backBtn = if (swapButtons) "A" else "B"
+                val xBtn = if (swapButtons) "Y" else "X"
+                val yBtn = if (swapButtons) "X" else "Y"
+                HintPill(palette, fontFamily, "L1/R1", "Tab")
+                HintPill(palette, fontFamily, okBtn, "Open")
                 if (activeTab == PortalTab.GAMES) {
-                    Text(if (selectedSystem != null) "X: Favorite" else "X: Hide system", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp)
+                    HintPill(palette, fontFamily, xBtn, if (selectedSystem != null) "Fav" else "Hide")
+                } else if (activeTab == PortalTab.APPS) {
+                    HintPill(palette, fontFamily, xBtn, "Pin Home")
                 }
                 if (activeTab == PortalTab.GAMES && selectedSystem != null) {
-                    Text("Y: Sort", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp)
+                    HintPill(palette, fontFamily, yBtn, "Sort")
                 }
-                Text("SELECT: Search", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp)
-                Text("R2: Random", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp)
-                Text("B: Back", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp)
+                HintPill(palette, fontFamily, "SELECT", "Search")
+                HintPill(palette, fontFamily, "R2", "Random")
+                HintPill(palette, fontFamily, backBtn, "Back")
                 Spacer(Modifier.weight(1f))
                 if (!statusMessage.isNullOrBlank()) {
                     Text(
                         statusMessage,
                         color = palette.accents[2],
                         fontFamily = fontFamily,
-                        fontSize = 12.sp,
+                        fontSize = 11.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -463,7 +530,7 @@ fun PortalRetroScreen(
             }
         }
 
-        // iiSU-style Global Search Overlay (ROMs + Apps)
+        // Global Search Overlay (SELECT)
         if (showGlobalSearch) {
             GlobalSearchOverlay(
                 palette = palette,
@@ -485,9 +552,10 @@ fun PortalRetroScreen(
             )
         }
 
-        // Beacon/iiSU-style Game Detail Quick-Sheet
+        // iiSU-style Game Detail Quick-Sheet
         detailGame?.let { (spec, game) ->
             val isFav = game.key in favorites
+            val isPinned = game.key in pinnedHomeKeys
             val plays = playCounts[game.key] ?: 0
             GameDetailOverlay(
                 palette = palette,
@@ -496,8 +564,13 @@ fun PortalRetroScreen(
                 game = game,
                 coverPath = coverPaths[game.key],
                 isFavorite = isFav,
+                isPinnedHome = isPinned,
                 playCount = plays,
                 collections = collections,
+                onTogglePinHome = {
+                    tick()
+                    onTogglePinHome(game.key)
+                },
                 onToggleCollection = { colName ->
                     tick()
                     onToggleGameInCollection(colName, game)
@@ -518,20 +591,61 @@ fun PortalRetroScreen(
 }
 
 @Composable
+private fun HeaderPill(
+    palette: PortalThemePalette,
+    fontFamily: FontFamily,
+    pillRadius: androidx.compose.ui.unit.Dp,
+    label: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(pillRadius))
+            .background(palette.surface)
+            .border(1.dp, palette.dim.copy(alpha = 0.35f), RoundedCornerShape(pillRadius))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 6.dp)
+    ) {
+        Text(label, color = palette.sub, fontFamily = fontFamily, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun HintPill(
+    palette: PortalThemePalette,
+    fontFamily: FontFamily,
+    keyLabel: String,
+    action: String,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(if (palette.pixel) 0.dp else 5.dp))
+                .background(palette.surfaceSelected)
+                .border(1.dp, palette.dim.copy(alpha = 0.35f), RoundedCornerShape(if (palette.pixel) 0.dp else 5.dp))
+                .padding(horizontal = 6.dp, vertical = 2.dp)
+        ) {
+            Text(keyLabel, color = palette.text, fontFamily = fontFamily, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        }
+        Text(action, color = palette.dim, fontFamily = fontFamily, fontSize = 11.sp)
+    }
+}
+
+@Composable
 private fun StatusIndicators(
     palette: PortalThemePalette,
     status: DeviceStatus,
     clockText: String,
     fontFamily: FontFamily,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(clockText, color = palette.text, fontFamily = fontFamily, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        Text(clockText, color = palette.text, fontFamily = fontFamily, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
         if (status.wifiBars >= 0) {
-            Canvas(modifier = Modifier.size(width = 22.dp, height = 16.dp)) {
-                val bw = 3.5.dp.toPx()
-                val gap = 2.dp.toPx()
+            Canvas(modifier = Modifier.size(width = 20.dp, height = 14.dp)) {
+                val bw = 3.2.dp.toPx()
+                val gap = 1.8.dp.toPx()
                 for (i in 0 until 4) {
-                    val h = (4f + i * 3.5f).dp.toPx()
+                    val h = (3.5f + i * 3.1f).dp.toPx()
                     val on = i < status.wifiBars
                     drawRect(
                         color = if (on) palette.text else palette.dim.copy(alpha = 0.4f),
@@ -551,11 +665,11 @@ private fun StatusIndicators(
             status.charging -> good
             else -> palette.text
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Box(
                 modifier = Modifier
-                    .size(width = 28.dp, height = 13.dp)
-                    .border(1.5.dp, palette.text, RoundedCornerShape(if (palette.pixel) 0.dp else 2.dp))
+                    .size(width = 26.dp, height = 12.dp)
+                    .border(1.5.dp, palette.text, RoundedCornerShape(if (palette.pixel) 0.dp else 3.dp))
                     .padding(2.dp)
             ) {
                 Box(
@@ -565,58 +679,285 @@ private fun StatusIndicators(
                         .background(batColor)
                 )
             }
-            Text("${status.batteryPercent}%", color = if (status.charging) good else palette.text, fontFamily = fontFamily, fontSize = 13.sp)
+            Text("${status.batteryPercent}%", color = if (status.charging) good else palette.text, fontFamily = fontFamily, fontSize = 12.sp)
         }
     }
 }
 
 @Composable
-private fun RecentTab(
+private fun HomeTab(
     palette: PortalThemePalette,
     fontFamily: FontFamily,
     gamesBySystem: Map<String, List<RetroGame>>,
+    installedApps: List<InstalledApp>,
     coverPaths: Map<String, String>,
     favorites: Set<String>,
     recentKeys: List<String>,
     playCounts: Map<String, Int>,
-    onLaunchGame: (RetroSystemSpec, RetroGame) -> Unit,
+    pinnedHomeKeys: Set<String>,
+    collections: Map<String, Set<String>>,
+    raSummary: RaUserSummary?,
+    scanning: Boolean,
+    onRescanRoms: () -> Unit,
+    onOpenGame: (RetroSystemSpec, RetroGame) -> Unit,
+    onLaunchApp: (InstalledApp) -> Unit,
+    onOpenCollection: (String) -> Unit,
+    onOpenSystems: () -> Unit,
+    onOpenAchievements: () -> Unit,
 ) {
-    val index = remember(gamesBySystem) {
+    val gameIndex = remember(gamesBySystem) {
         gamesBySystem.entries.flatMap { (sysId, list) ->
-            val spec = RetroSystems.all.first { it.id == sysId }
+            val spec = RetroSystems.all.firstOrNull { it.id == sysId } ?: return@flatMap emptyList()
             list.map { it.key to (spec to it) }
         }.toMap()
     }
-    val ordered = remember(index, favorites, recentKeys) {
-        val list = mutableListOf<Pair<RetroSystemSpec, RetroGame>>()
-        recentKeys.forEach { k -> index[k]?.let { list.add(it) } }
-        favorites.forEach { k -> index[k]?.let { pair -> if (list.none { it.second.key == k }) list.add(pair) } }
-        if (list.isEmpty()) index.values.take(12).toList() else list
+    val appIndex = remember(installedApps) { installedApps.associateBy { "app:${it.packageName}" } }
+    val totalGames = remember(gamesBySystem) { gamesBySystem.values.sumOf { it.size } }
+
+    val pinnedGames = remember(pinnedHomeKeys, gameIndex) {
+        pinnedHomeKeys.mapNotNull { gameIndex[it] }
+    }
+    val pinnedApps = remember(pinnedHomeKeys, appIndex) {
+        pinnedHomeKeys.mapNotNull { appIndex[it] }
     }
 
-    if (ordered.isEmpty()) {
-        EmptyHint(palette, fontFamily, "Open System → Library & Storage to scan your ROMs.")
-    } else {
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(4),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            items(ordered) { (spec, game) ->
-                val isFav = game.key in favorites
-                val plays = playCounts[game.key] ?: 0
-                val sub = if (plays > 0) "${spec.name} • Played ${plays}x" else spec.name
-                RetroCard(
-                    palette = palette,
-                    fontFamily = fontFamily,
-                    accent = palette.accents[spec.accentIndex % palette.accents.size],
-                    title = if (isFav) "★ ${game.title}" else game.title,
-                    subtitle = sub,
-                    coverPath = coverPaths[game.key],
-                    onClick = { onLaunchGame(spec, game) },
-                )
+    val continuePlaying = remember(gameIndex, favorites, recentKeys) {
+        val list = mutableListOf<Pair<RetroSystemSpec, RetroGame>>()
+        recentKeys.forEach { k -> gameIndex[k]?.let { list.add(it) } }
+        favorites.forEach { k -> gameIndex[k]?.let { pair -> if (list.none { it.second.key == k }) list.add(pair) } }
+        if (list.isEmpty()) gameIndex.values.take(10).toList() else list.take(12)
+    }
+
+    val shape = RoundedCornerShape(palette.radiusDp.dp)
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        // Hero Summary Strip (iiSU Home Hub in RetroPortal style)
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                // Library Hero Card
+                Box(
+                    modifier = Modifier
+                        .weight(1.4f)
+                        .height(92.dp)
+                        .clip(shape)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(palette.surfaceSelected, palette.surface)
+                            )
+                        )
+                        .border(1.5.dp, palette.accents[3].copy(alpha = 0.7f), shape)
+                        .clickable(onClick = onOpenSystems)
+                        .padding(horizontal = 18.dp, vertical = 14.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxSize()) {
+                        Text("LIBRARY", color = palette.accents[3], fontFamily = fontFamily, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                        Text(
+                            if (totalGames > 0) "$totalGames Games • ${gamesBySystem.size} Systems" else "Ready to scan ROMs",
+                            color = palette.text,
+                            fontFamily = fontFamily,
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            if (scanning) "Scanning storage..." else "Tap to browse systems",
+                            color = palette.sub,
+                            fontFamily = fontFamily,
+                            fontSize = 11.sp,
+                        )
+                    }
+                }
+
+                // RetroAchievements Mini Card
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(92.dp)
+                        .clip(shape)
+                        .background(palette.surface)
+                        .border(1.5.dp, palette.accents[0].copy(alpha = 0.6f), shape)
+                        .clickable(onClick = onOpenAchievements)
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxSize()) {
+                        Text("RETROACHIEVEMENTS", color = palette.accents[0], fontFamily = fontFamily, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.1.sp)
+                        if (raSummary != null) {
+                            Text("${raSummary.totalPoints} pts", color = palette.text, fontFamily = fontFamily, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                            Text("${raSummary.username} • Rank #${raSummary.rank}", color = palette.sub, fontFamily = fontFamily, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        } else {
+                            Text("Connect Account", color = palette.text, fontFamily = fontFamily, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                            Text("Track score & rank", color = palette.sub, fontFamily = fontFamily, fontSize = 11.sp)
+                        }
+                    }
+                }
+
+                // Quick Rescan Card
+                Box(
+                    modifier = Modifier
+                        .width(150.dp)
+                        .height(92.dp)
+                        .clip(shape)
+                        .background(palette.surface)
+                        .border(1.dp, palette.accents[2].copy(alpha = 0.55f), shape)
+                        .clickable(onClick = onRescanRoms)
+                        .padding(14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(if (scanning) "..." else "↻", color = palette.accents[2], fontFamily = fontFamily, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        Text(if (scanning) "Scanning" else "Rescan", color = palette.text, fontFamily = fontFamily, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
         }
+
+        // Pinned Quick Access (Games + Apps)
+        if (pinnedGames.isNotEmpty() || pinnedApps.isNotEmpty()) {
+            item {
+                SectionHeader(palette, fontFamily, "Pinned to Home", "${pinnedGames.size + pinnedApps.size} item(s)")
+                Spacer(Modifier.height(8.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    items(pinnedGames, key = { "pin_g_${it.second.key}" }) { (spec, game) ->
+                        Box(modifier = Modifier.width(148.dp)) {
+                            GameTileCard(
+                                palette = palette,
+                                fontFamily = fontFamily,
+                                accent = palette.accents[spec.accentIndex % palette.accents.size],
+                                title = "★ ${game.title}",
+                                shortSys = spec.shortName,
+                                coverPath = coverPaths[game.key],
+                                onClick = { onOpenGame(spec, game) },
+                            )
+                        }
+                    }
+                    items(pinnedApps, key = { "pin_a_${it.packageName}" }) { app ->
+                        Box(modifier = Modifier.width(158.dp)) {
+                            AppTileCard(
+                                palette = palette,
+                                fontFamily = fontFamily,
+                                app = app,
+                                isPinned = true,
+                                onClick = { onLaunchApp(app) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Continue Playing Row
+        item {
+            SectionHeader(palette, fontFamily, "Continue Playing", if (continuePlaying.isEmpty()) "No games yet" else "${continuePlaying.size} game(s)")
+            Spacer(Modifier.height(8.dp))
+            if (continuePlaying.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(100.dp)
+                        .clip(shape)
+                        .background(palette.surface)
+                        .border(1.dp, palette.dim.copy(alpha = 0.25f), shape)
+                        .clickable(onClick = onRescanRoms),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "Open Settings → Library & Storage to scan your ROMs.",
+                        color = palette.dim,
+                        fontFamily = fontFamily,
+                        fontSize = 14.sp,
+                    )
+                }
+            } else {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    itemsIndexed(continuePlaying, key = { idx, pair -> "cp_${pair.second.key}#$idx" }) { _, (spec, game) ->
+                        val isFav = game.key in favorites
+                        val plays = playCounts[game.key] ?: 0
+                        val badge = if (plays > 0) "${spec.shortName} • ${plays}x" else spec.shortName
+                        Box(modifier = Modifier.width(146.dp)) {
+                            GameTileCard(
+                                palette = palette,
+                                fontFamily = fontFamily,
+                                accent = palette.accents[spec.accentIndex % palette.accents.size],
+                                title = if (isFav) "★ ${game.title}" else game.title,
+                                shortSys = badge,
+                                coverPath = coverPaths[game.key],
+                                onClick = { onOpenGame(spec, game) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Collections Quick Strip
+        if (collections.isNotEmpty()) {
+            item {
+                SectionHeader(palette, fontFamily, "Collections", "${collections.size} list(s)")
+                Spacer(Modifier.height(8.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(collections.entries.toList(), key = { "hc_${it.key}" }) { (colName, keys) ->
+                        var focused by remember { mutableStateOf(false) }
+                        val scale by animateFloatAsState(if (focused) 1.04f else 1f, tween(110), label = "colScale")
+                        Column(
+                            modifier = Modifier
+                                .width(170.dp)
+                                .graphicsLayer { scaleX = scale; scaleY = scale }
+                                .clip(shape)
+                                .background(if (focused) palette.surfaceSelected else palette.surface)
+                                .border(
+                                    if (focused) 2.dp else 1.dp,
+                                    if (focused) palette.accents[1] else palette.dim.copy(alpha = 0.25f),
+                                    shape,
+                                )
+                                .onFocusChanged { focused = it.isFocused }
+                                .focusable()
+                                .clickable { onOpenCollection(colName) }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                        ) {
+                            Text(colName, color = palette.text, fontFamily = fontFamily, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Spacer(Modifier.height(2.dp))
+                            Text("${keys.size} game(s)", color = palette.sub, fontFamily = fontFamily, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionHeader(
+    palette: PortalThemePalette,
+    fontFamily: FontFamily,
+    title: String,
+    rightText: String,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            title.uppercase(),
+            color = palette.text,
+            fontFamily = fontFamily,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.1.sp,
+        )
+        Text(
+            rightText,
+            color = palette.dim,
+            fontFamily = fontFamily,
+            fontSize = 11.sp,
+        )
     }
 }
 
@@ -637,7 +978,7 @@ private fun GamesTab(
     onToggleHideSystem: (String) -> Unit,
     onOpenSystemApp: (RetroSystemSpec) -> Unit,
     onToggleFavorite: (RetroGame) -> Unit,
-    onLaunchGame: (RetroSystemSpec, RetroGame) -> Unit,
+    onOpenGame: (RetroSystemSpec, RetroGame) -> Unit,
 ) {
     var query by remember(selectedSystem) { mutableStateOf("") }
     var sortMode by remember(selectedSystem) { mutableStateOf(GameSort.AZ) }
@@ -654,7 +995,7 @@ private fun GamesTab(
 
     if (selectedSystem == null) {
         if (visibleSystems.isEmpty()) {
-            EmptyHint(palette, fontFamily, "No games found yet. Open System → Library & Storage to scan (or disable Auto-Hide).")
+            EmptyHint(palette, fontFamily, "No games found yet. Open Settings → Library & Storage to scan.")
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Fixed(4),
@@ -664,15 +1005,16 @@ private fun GamesTab(
                 items(visibleSystems, key = { it.id }) { spec ->
                     val count = gamesBySystem[spec.id]?.size ?: 0
                     val sub = when {
-                        count > 0 -> "${spec.name} • $count"
-                        spec.showWhenAppInstalled && spec.id in installedStandaloneIds -> "${spec.name} • App ready"
-                        else -> "${spec.name} • 0"
+                        count > 0 -> "$count game(s)"
+                        spec.showWhenAppInstalled && spec.id in installedStandaloneIds -> "App ready"
+                        else -> "0 games"
                     }
-                    RetroCard(
+                    SystemTileCard(
                         palette = palette,
                         fontFamily = fontFamily,
                         accent = palette.accents[spec.accentIndex % palette.accents.size],
-                        title = spec.shortName,
+                        shortName = spec.shortName,
+                        fullName = spec.name,
                         subtitle = sub,
                         onKeyEvent = { ev ->
                             if (ev.type == KeyEventType.KeyDown && ev.key == Key.ButtonX) {
@@ -717,7 +1059,7 @@ private fun GamesTab(
             Row(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
                     text = "${selectedSystem.name} (${filtered.size})",
@@ -740,7 +1082,7 @@ private fun GamesTab(
                         focusedContainerColor = palette.surface,
                         unfocusedContainerColor = palette.surface,
                     ),
-                    modifier = Modifier.width(220.dp).height(48.dp),
+                    modifier = Modifier.width(210.dp).height(48.dp),
                 )
                 Box(
                     modifier = Modifier
@@ -763,7 +1105,7 @@ private fun GamesTab(
                         .clickable(onClick = onToggleGameView)
                         .padding(horizontal = 12.dp, vertical = 10.dp)
                 ) {
-                    Text(if (gameGridView) "View: Tiles" else "View: List", color = palette.text, fontFamily = fontFamily, fontSize = 12.sp)
+                    Text(if (gameGridView) "Tiles" else "List", color = palette.text, fontFamily = fontFamily, fontSize = 12.sp)
                 }
             }
 
@@ -794,7 +1136,7 @@ private fun GamesTab(
                                     true
                                 } else false
                             },
-                            onClick = { onLaunchGame(selectedSystem, game) },
+                            onClick = { onOpenGame(selectedSystem, game) },
                         )
                     }
                 }
@@ -814,9 +1156,133 @@ private fun GamesTab(
                                     true
                                 } else false
                             },
-                            onClick = { onLaunchGame(selectedSystem, game) },
+                            onClick = { onOpenGame(selectedSystem, game) },
                         )
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CollectionsTab(
+    palette: PortalThemePalette,
+    fontFamily: FontFamily,
+    gameGridView: Boolean,
+    gamesBySystem: Map<String, List<RetroGame>>,
+    coverPaths: Map<String, String>,
+    favorites: Set<String>,
+    collections: Map<String, Set<String>>,
+    selectedCollection: String?,
+    onSelectCollection: (String) -> Unit,
+    onManageCollections: () -> Unit,
+    onToggleFavorite: (RetroGame) -> Unit,
+    onOpenGame: (RetroSystemSpec, RetroGame) -> Unit,
+) {
+    val activeCol = selectedCollection?.takeIf { it in collections } ?: collections.keys.firstOrNull()
+    val gameIndex = remember(gamesBySystem) {
+        gamesBySystem.entries.flatMap { (sysId, list) ->
+            val spec = RetroSystems.all.firstOrNull { it.id == sysId } ?: return@flatMap emptyList()
+            list.map { it.key to (spec to it) }
+        }.toMap()
+    }
+    val colGames = remember(activeCol, collections, gameIndex) {
+        if (activeCol == null) emptyList()
+        else collections[activeCol].orEmpty().mapNotNull { gameIndex[it] }
+    }
+    val pillRadius = if (palette.pixel) 0.dp else 999.dp
+
+    Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            collections.forEach { (colName, keys) ->
+                val active = colName == activeCol
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(pillRadius))
+                        .background(if (active) palette.accents[1] else palette.surface)
+                        .border(
+                            1.5.dp,
+                            if (active) palette.accents[1] else palette.dim.copy(alpha = 0.35f),
+                            RoundedCornerShape(pillRadius),
+                        )
+                        .clickable { onSelectCollection(colName) }
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        "$colName (${keys.size})",
+                        color = if (active) palette.onAccent else palette.text,
+                        fontFamily = fontFamily,
+                        fontSize = 13.sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                    )
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(pillRadius))
+                    .background(palette.surfaceSelected)
+                    .border(1.dp, palette.accents[3], RoundedCornerShape(pillRadius))
+                    .clickable(onClick = onManageCollections)
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+            ) {
+                Text("+ Manage", color = palette.text, fontFamily = fontFamily, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+
+        if (activeCol == null || colGames.isEmpty()) {
+            EmptyHint(
+                palette,
+                fontFamily,
+                "No games in this collection yet. Open any game and tap a collection chip to add it.",
+            )
+        } else if (gameGridView) {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(4),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                itemsIndexed(colGames, key = { idx, pair -> "cg_${pair.second.key}#$idx" }) { _, (spec, game) ->
+                    val isFav = game.key in favorites
+                    GameTileCard(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        accent = palette.accents[spec.accentIndex % palette.accents.size],
+                        title = if (isFav) "★ ${game.title}" else game.title,
+                        shortSys = spec.shortName,
+                        coverPath = coverPaths[game.key],
+                        onKeyEvent = { ev ->
+                            if (ev.type == KeyEventType.KeyDown && ev.key == Key.ButtonX) {
+                                onToggleFavorite(game)
+                                true
+                            } else false
+                        },
+                        onClick = { onOpenGame(spec, game) },
+                    )
+                }
+            }
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                itemsIndexed(colGames, key = { idx, pair -> "cl_${pair.second.key}#$idx" }) { _, (spec, game) ->
+                    val isFav = game.key in favorites
+                    RetroListRow(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        title = if (isFav) "★ ${game.title}" else game.title,
+                        subtitle = "${spec.name} • ${game.fileName}",
+                        coverPath = coverPaths[game.key],
+                        onKeyEvent = { ev ->
+                            if (ev.type == KeyEventType.KeyDown && ev.key == Key.ButtonX) {
+                                onToggleFavorite(game)
+                                true
+                            } else false
+                        },
+                        onClick = { onOpenGame(spec, game) },
+                    )
                 }
             }
         }
@@ -828,6 +1294,8 @@ private fun AppsTab(
     palette: PortalThemePalette,
     fontFamily: FontFamily,
     installedApps: List<InstalledApp>,
+    pinnedHomeKeys: Set<String>,
+    onTogglePinApp: (InstalledApp) -> Unit,
     onLaunchApp: (InstalledApp) -> Unit,
 ) {
     LazyVerticalGrid(
@@ -836,43 +1304,73 @@ private fun AppsTab(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         items(installedApps, key = { it.packageName }) { app ->
-            var focused by remember { mutableStateOf(false) }
-            val shape = RoundedCornerShape(palette.radiusDp.dp)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(80.dp)
-                    .clip(shape)
-                    .background(if (focused) palette.surfaceSelected else palette.surface)
-                    .border(
-                        width = if (focused) 2.5.dp else 1.dp,
-                        color = if (focused) palette.accents[3] else palette.dim.copy(alpha = 0.2f),
-                        shape = shape,
-                    )
-                    .onFocusChanged { focused = it.isFocused }
-                    .focusable()
-                    .clickable { onLaunchApp(app) }
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (app.icon != null) {
-                    Image(
-                        bitmap = app.icon.asImageBitmap(),
-                        contentDescription = app.label,
-                        modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)),
-                    )
-                }
-                Text(
-                    app.label,
-                    color = palette.text,
-                    fontFamily = fontFamily,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            val isPinned = "app:${app.packageName}" in pinnedHomeKeys
+            AppTileCard(
+                palette = palette,
+                fontFamily = fontFamily,
+                app = app,
+                isPinned = isPinned,
+                onKeyEvent = { ev ->
+                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.ButtonX) {
+                        onTogglePinApp(app)
+                        true
+                    } else false
+                },
+                onClick = { onLaunchApp(app) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun AppTileCard(
+    palette: PortalThemePalette,
+    fontFamily: FontFamily,
+    app: InstalledApp,
+    isPinned: Boolean,
+    onKeyEvent: ((KeyEvent) -> Boolean)? = null,
+    onClick: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (focused) 1.04f else 1f, tween(110), label = "appScale")
+    val shape = RoundedCornerShape(palette.radiusDp.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(82.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(shape)
+            .background(if (focused) palette.surfaceSelected else palette.surface)
+            .border(
+                width = if (focused) 2.5.dp else 1.dp,
+                color = if (focused) palette.accents[3] else palette.dim.copy(alpha = 0.2f),
+                shape = shape,
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .let { mod -> if (onKeyEvent != null) mod.onPreviewKeyEvent(onKeyEvent) else mod }
+            .focusable()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (app.icon != null) {
+            Image(
+                bitmap = app.icon.asImageBitmap(),
+                contentDescription = app.label,
+                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(if (palette.pixel) 0.dp else 10.dp)),
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                if (isPinned) "★ ${app.label}" else app.label,
+                color = palette.text,
+                fontFamily = fontFamily,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -917,6 +1415,8 @@ private fun SystemTab(
     onToggleLaunchJingle: () -> Unit,
     hapticsEnabled: Boolean,
     onToggleHaptics: () -> Unit,
+    swapButtons: Boolean,
+    onToggleSwapButtons: () -> Unit,
     collections: Map<String, Set<String>>,
     raUsername: String,
     raApiKey: String,
@@ -934,27 +1434,25 @@ private fun SystemTab(
     if (section == null) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             items(SystemSection.entries) { sec ->
                 val dynamicSub = when (sec) {
-                    SystemSection.LIBRARY -> "$totalGames games cached • $storageRootsCount storage(s)"
-                    SystemSection.COLLECTIONS -> "${collections.size} collection(s)"
+                    SystemSection.APPEARANCE -> "${palette.nameEn} • ${if (gameGridView) "Tiles" else "List"} • ${iconPacks.size} icon pack(s)"
+                    SystemSection.LIBRARY -> "$totalGames games • $storageRootsCount storage(s)"
+                    SystemSection.COLLECTIONS -> "${collections.size} custom collection(s)"
                     SystemSection.ACHIEVEMENTS -> raSummary?.let { "${it.totalPoints} pts • #${it.rank}" } ?: "Not connected"
                     SystemSection.MEDIA -> "$coverCount covers • BGM: ${if (bgmEnabled) bgmStyle.label else "Off"}"
-                    SystemSection.THEMES -> "Active: ${palette.nameEn}"
-                    SystemSection.ICONS -> {
-                        val name = iconPacks.firstOrNull { it.packageName == activeIconPackPkg }?.label ?: "Default"
-                        "$name (${iconPacks.size} pack(s) found)"
-                    }
+                    SystemSection.INPUT -> "${if (swapButtons) "Nintendo A/B" else "Standard"} • Haptics: ${if (hapticsEnabled) "ON" else "OFF"}"
                     SystemSection.EMULATORS -> "ARMSX2 (PS2), Dolphin, Azahar, RetroArch..."
-                    SystemSection.ABOUT -> "Anbernic RG477M • 4:3 • RetroPortal 0.1.0"
+                    SystemSection.ABOUT -> "RG477M 4:3 • RetroPortal 0.2.0"
                 }
-                RetroCard(
+                SettingsTileCard(
                     palette = palette,
                     fontFamily = fontFamily,
                     accent = palette.accents[sec.accentIdx % palette.accents.size],
+                    badge = sec.badge,
                     title = sec.title,
                     subtitle = dynamicSub,
                     onClick = { onOpenSection(sec) },
@@ -974,6 +1472,98 @@ private fun SystemTab(
             modifier = Modifier.padding(bottom = 12.dp),
         )
         when (section) {
+            SystemSection.APPEARANCE -> LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                item {
+                    RetroListRow(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        title = "Game List Layout: ${if (gameGridView) "Tiles (Cover Grid)" else "List"}",
+                        subtitle = "Switch between iiSU-style cover tiles and compact list rows",
+                        onClick = onToggleGameView,
+                    )
+                }
+                item {
+                    Text("THEMES (${PortalThemes.all.size})", color = palette.sub, fontFamily = fontFamily, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        PortalThemes.all.chunked(3).forEach { rowThemes ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                rowThemes.forEach { th ->
+                                    val active = th.id == palette.id
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(th.radiusDp.dp))
+                                            .background(Brush.verticalGradient(listOf(th.bgTop, th.bgBottom)))
+                                            .border(
+                                                width = if (active) 3.dp else 1.dp,
+                                                color = if (active) th.accents[3] else th.dim.copy(alpha = 0.4f),
+                                                shape = RoundedCornerShape(th.radiusDp.dp),
+                                            )
+                                            .focusable()
+                                            .clickable { onSelectTheme(th) }
+                                            .padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(
+                                            if (active) "✓ ${th.nameEn}" else th.nameEn,
+                                            color = th.text,
+                                            fontFamily = if (th.pixel) PixelFontFamily else FontFamily.SansSerif,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                            th.accents.forEach { a ->
+                                                Box(modifier = Modifier.size(width = 22.dp, height = 7.dp).background(a))
+                                            }
+                                        }
+                                    }
+                                }
+                                repeat(3 - rowThemes.size) { Spacer(Modifier.weight(1f)) }
+                            }
+                        }
+                    }
+                }
+                item {
+                    Spacer(Modifier.height(4.dp))
+                    Text("CUSTOM ICON PACKS", color = palette.sub, fontFamily = fontFamily, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                item {
+                    RetroListRow(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        title = if (activeIconPackPkg == null) "✓ Default Android Icons" else "Default Android Icons",
+                        subtitle = "Use each app's built-in launcher icon",
+                        onClick = { onSelectIconPack(null) },
+                    )
+                }
+                if (iconPacks.isEmpty()) {
+                    item {
+                        RetroListRow(
+                            palette = palette,
+                            fontFamily = fontFamily,
+                            title = "No icon packs installed yet",
+                            subtitle = "Install any ADW / Nova / Lawnchair icon pack (Whicons, Delta, Viral, CandyCons...)",
+                            onClick = {},
+                        )
+                    }
+                } else {
+                    items(iconPacks) { pack ->
+                        val active = pack.packageName == activeIconPackPkg
+                        RetroListRow(
+                            palette = palette,
+                            fontFamily = fontFamily,
+                            title = if (active) "✓ ${pack.label}" else pack.label,
+                            subtitle = pack.packageName,
+                            onClick = { onSelectIconPack(pack.packageName) },
+                        )
+                    }
+                }
+            }
+
             SystemSection.LIBRARY -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item {
                     val sub = when {
@@ -1022,7 +1612,7 @@ private fun SystemTab(
                         palette = palette,
                         fontFamily = fontFamily,
                         title = if (hidden) "Hidden: ${spec.name}" else "Visible: ${spec.name}",
-                        subtitle = "Tap / press A to ${if (hidden) "show" else "hide"} in Games tab",
+                        subtitle = "Tap / press A to ${if (hidden) "show" else "hide"} in Systems tab",
                         onClick = { onToggleHideSystem(spec.id) },
                     )
                 }
@@ -1070,7 +1660,7 @@ private fun SystemTab(
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (collections.isEmpty()) {
                             item {
-                                Text("No collections yet. Create one above and assign games from the game detail sheet (Search or Random).", color = palette.dim, fontFamily = fontFamily, fontSize = 13.sp)
+                                Text("No collections yet. Create one above and assign games from the game detail sheet.", color = palette.dim, fontFamily = fontFamily, fontSize = 13.sp)
                             }
                         } else {
                             items(collections.entries.toList(), key = { "col_${it.key}" }) { (colName, keys) ->
@@ -1267,95 +1857,26 @@ private fun SystemTab(
                         onClick = onToggleLaunchJingle,
                     )
                 }
+            }
+
+            SystemSection.INPUT -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                item {
+                    RetroListRow(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        title = "Swap A/B and X/Y (Nintendo Layout): ${if (swapButtons) "ON" else "OFF"}",
+                        subtitle = "Swaps confirm/back button hints and controller back key",
+                        onClick = onToggleSwapButtons,
+                    )
+                }
                 item {
                     RetroListRow(
                         palette = palette,
                         fontFamily = fontFamily,
                         title = "Haptic Feedback: ${if (hapticsEnabled) "ON" else "OFF"}",
-                        subtitle = "Subtle vibration feedback when navigating tabs & launching games (iiSU-style)",
+                        subtitle = "Subtle vibration when navigating tabs, pinning, and launching games",
                         onClick = onToggleHaptics,
                     )
-                }
-            }
-
-            SystemSection.THEMES -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                RetroListRow(
-                    palette = palette,
-                    fontFamily = fontFamily,
-                    title = "Game List Layout: ${if (gameGridView) "Tiles (Cover Grid)" else "List"}",
-                    subtitle = "Tap / press A to switch between big cover tiles and classic list view",
-                    onClick = onToggleGameView,
-                )
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(3),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    items(PortalThemes.all) { th ->
-                        val active = th.id == palette.id
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(th.radiusDp.dp))
-                                .background(Brush.verticalGradient(listOf(th.bgTop, th.bgBottom)))
-                                .border(
-                                    width = if (active) 3.dp else 1.dp,
-                                    color = if (active) th.accents[3] else th.dim.copy(alpha = 0.4f),
-                                    shape = RoundedCornerShape(th.radiusDp.dp),
-                                )
-                                .focusable()
-                                .clickable { onSelectTheme(th) }
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                if (active) "✓ ${th.nameEn}" else th.nameEn,
-                                color = th.text,
-                                fontFamily = if (th.pixel) PixelFontFamily else FontFamily.SansSerif,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                th.accents.forEach { a ->
-                                    Box(modifier = Modifier.size(width = 26.dp, height = 8.dp).background(a))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            SystemSection.ICONS -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                item {
-                    RetroListRow(
-                        palette = palette,
-                        fontFamily = fontFamily,
-                        title = if (activeIconPackPkg == null) "✓ Default Android Icons" else "Default Android Icons",
-                        subtitle = "Use each app's built-in launcher icon",
-                        onClick = { onSelectIconPack(null) },
-                    )
-                }
-                if (iconPacks.isEmpty()) {
-                    item {
-                        RetroListRow(
-                            palette = palette,
-                            fontFamily = fontFamily,
-                            title = "No icon packs installed yet",
-                            subtitle = "Install any ADW / Nova / Lawnchair icon pack (e.g. Whicons, Delta, Viral, CandyCons)",
-                            onClick = {},
-                        )
-                    }
-                } else {
-                    items(iconPacks) { pack ->
-                        val active = pack.packageName == activeIconPackPkg
-                        RetroListRow(
-                            palette = palette,
-                            fontFamily = fontFamily,
-                            title = if (active) "✓ ${pack.label}" else pack.label,
-                            subtitle = pack.packageName,
-                            onClick = { onSelectIconPack(pack.packageName) },
-                        )
-                    }
                 }
             }
 
@@ -1378,7 +1899,7 @@ private fun SystemTab(
 
             SystemSection.ABOUT -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item {
-                    RetroListRow(palette, fontFamily, "RetroPortal Android v0.1.0", "PortalRetro-inspired Android HOME launcher for Anbernic RG477M", onClick = {})
+                    RetroListRow(palette, fontFamily, "RetroPortal Android v0.2.0", "iiSU-inspired visuals-first UI in PortalRetro aesthetic (RG477M)", onClick = {})
                 }
                 item {
                     RetroListRow(palette, fontFamily, "Library Cache", "$totalGames games across $totalSystems systems • $coverCount covers cached", onClick = {})
@@ -1395,6 +1916,108 @@ private fun SystemTab(
 }
 
 @Composable
+private fun SystemTileCard(
+    palette: PortalThemePalette,
+    fontFamily: FontFamily,
+    accent: Color,
+    shortName: String,
+    fullName: String,
+    subtitle: String,
+    onKeyEvent: ((KeyEvent) -> Boolean)? = null,
+    onClick: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (focused) 1.04f else 1f, tween(110), label = "sysScale")
+    val shape = RoundedCornerShape(palette.radiusDp.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(112.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(shape)
+            .background(if (focused) palette.surfaceSelected else palette.surface)
+            .border(
+                width = if (focused) 3.dp else 1.dp,
+                color = if (focused) accent else palette.dim.copy(alpha = 0.22f),
+                shape = shape,
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .let { mod -> if (onKeyEvent != null) mod.onPreviewKeyEvent(onKeyEvent) else mod }
+            .focusable()
+            .clickable(onClick = onClick)
+    ) {
+        Box(modifier = Modifier.fillMaxWidth().height(5.dp).background(accent.copy(alpha = if (focused) 1f else 0.78f)))
+        Column(
+            modifier = Modifier.fillMaxSize().padding(14.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(if (palette.pixel) 0.dp else 8.dp))
+                    .background(accent.copy(alpha = 0.2f))
+                    .border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(if (palette.pixel) 0.dp else 8.dp))
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            ) {
+                Text(shortName, color = accent, fontFamily = fontFamily, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+            Column {
+                Text(fullName, color = palette.text, fontFamily = fontFamily, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, color = palette.sub, fontFamily = fontFamily, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsTileCard(
+    palette: PortalThemePalette,
+    fontFamily: FontFamily,
+    accent: Color,
+    badge: String,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (focused) 1.025f else 1f, tween(110), label = "setScale")
+    val shape = RoundedCornerShape(palette.radiusDp.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(92.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(shape)
+            .background(if (focused) palette.surfaceSelected else palette.surface)
+            .border(
+                width = if (focused) 2.5.dp else 1.dp,
+                color = if (focused) accent else palette.dim.copy(alpha = 0.22f),
+                shape = shape,
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(RoundedCornerShape(if (palette.pixel) 0.dp else 12.dp))
+                .background(accent.copy(alpha = 0.2f))
+                .border(1.5.dp, accent.copy(alpha = 0.7f), RoundedCornerShape(if (palette.pixel) 0.dp else 12.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(badge, color = accent, fontFamily = fontFamily, fontSize = 13.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        }
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(title, color = palette.text, fontFamily = fontFamily, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, color = palette.sub, fontFamily = fontFamily, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
 private fun GameTileCard(
     palette: PortalThemePalette,
     fontFamily: FontFamily,
@@ -1406,6 +2029,7 @@ private fun GameTileCard(
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (focused) 1.045f else 1f, tween(110), label = "tileScale")
     val shape = RoundedCornerShape(palette.radiusDp.dp)
     val coverBitmap by produceState<Bitmap?>(initialValue = null, key1 = coverPath) {
         value = if (coverPath != null) {
@@ -1417,6 +2041,7 @@ private fun GameTileCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(shape)
             .background(if (focused) palette.surfaceSelected else palette.surface)
             .border(
@@ -1446,10 +2071,12 @@ private fun GameTileCard(
             } else {
                 Text(
                     shortSys,
-                    color = accent.copy(alpha = 0.65f),
+                    color = accent.copy(alpha = 0.72f),
                     fontFamily = fontFamily,
-                    fontSize = 26.sp,
+                    fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(8.dp),
                 )
             }
         }
@@ -1457,77 +2084,19 @@ private fun GameTileCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(if (focused) palette.surfaceSelected else palette.surface)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+                .padding(horizontal = 8.dp, vertical = 7.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 title,
                 color = palette.text,
                 fontFamily = fontFamily,
-                fontSize = 12.sp,
+                fontSize = 11.sp,
                 fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
             )
-        }
-    }
-}
-
-@Composable
-private fun RetroCard(
-    palette: PortalThemePalette,
-    fontFamily: FontFamily,
-    accent: Color,
-    title: String,
-    subtitle: String,
-    coverPath: String? = null,
-    onKeyEvent: ((KeyEvent) -> Boolean)? = null,
-    onClick: () -> Unit,
-) {
-    var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(palette.radiusDp.dp)
-    val coverBitmap by produceState<Bitmap?>(initialValue = null, key1 = coverPath) {
-        value = if (coverPath != null) {
-            withContext(Dispatchers.IO) {
-                runCatching { BitmapFactory.decodeFile(coverPath) }.getOrNull()
-            }
-        } else null
-    }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(104.dp)
-            .clip(shape)
-            .background(if (focused) palette.surfaceSelected else palette.surface)
-            .border(
-                width = if (focused) 2.5.dp else 1.dp,
-                color = if (focused) accent else palette.dim.copy(alpha = 0.2f),
-                shape = shape,
-            )
-            .onFocusChanged { focused = it.isFocused }
-            .let { mod -> if (onKeyEvent != null) mod.onPreviewKeyEvent(onKeyEvent) else mod }
-            .focusable()
-            .clickable(onClick = onClick)
-    ) {
-        Box(modifier = Modifier.fillMaxWidth().height(4.dp).background(accent.copy(alpha = if (focused) 1f else 0.7f)))
-        Row(
-            modifier = Modifier.fillMaxSize().padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            if (coverBitmap != null) {
-                Image(
-                    bitmap = coverBitmap!!.asImageBitmap(),
-                    contentDescription = title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(56.dp).clip(RoundedCornerShape(6.dp)),
-                )
-            }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.SpaceBetween) {
-                Text(title, color = palette.text, fontFamily = fontFamily, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(4.dp))
-                Text(subtitle, color = palette.sub, fontFamily = fontFamily, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
         }
     }
 }
@@ -1578,7 +2147,7 @@ private fun RetroListRow(
             )
         }
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, color = palette.text, fontFamily = fontFamily, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, color = palette.text, fontFamily = fontFamily, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(2.dp))
             Text(subtitle, color = palette.sub, fontFamily = fontFamily, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
@@ -1588,7 +2157,7 @@ private fun RetroListRow(
 @Composable
 private fun EmptyHint(palette: PortalThemePalette, fontFamily: FontFamily, text: String) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(text, color = palette.dim, fontFamily = fontFamily, fontSize = 15.sp)
+        Text(text, color = palette.dim, fontFamily = fontFamily, fontSize = 14.sp, textAlign = TextAlign.Center)
     }
 }
 
@@ -1640,7 +2209,7 @@ private fun GlobalSearchOverlay(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                 Text("Global Search (Games & Apps)", color = palette.text, fontFamily = fontFamily, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Text("B: Close", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onDismiss))
+                Text("Close", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onDismiss))
             }
             OutlinedTextField(
                 value = query,
@@ -1695,8 +2264,10 @@ private fun GameDetailOverlay(
     game: RetroGame,
     coverPath: String?,
     isFavorite: Boolean,
+    isPinnedHome: Boolean,
     playCount: Int,
     collections: Map<String, Set<String>>,
+    onTogglePinHome: () -> Unit,
     onToggleCollection: (String) -> Unit,
     onLaunch: () -> Unit,
     onToggleFavorite: () -> Unit,
@@ -1710,17 +2281,17 @@ private fun GameDetailOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.72f))
+            .background(Color.Black.copy(alpha = 0.74f))
             .clickable(onClick = onDismiss)
-            .padding(32.dp),
+            .padding(28.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(
             modifier = Modifier
-                .fillMaxWidth(0.78f)
+                .fillMaxWidth(0.84f)
                 .clip(RoundedCornerShape(18.dp))
                 .background(palette.bgTop)
-                .border(2.dp, palette.accents[spec.accentIndex % palette.accents.size], RoundedCornerShape(18.dp))
+                .border(2.5.dp, palette.accents[spec.accentIndex % palette.accents.size], RoundedCornerShape(18.dp))
                 .clickable {}
                 .padding(22.dp),
             horizontalArrangement = Arrangement.spacedBy(20.dp),
@@ -1728,7 +2299,7 @@ private fun GameDetailOverlay(
         ) {
             Box(
                 modifier = Modifier
-                    .size(160.dp)
+                    .size(164.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(palette.surface),
                 contentAlignment = Alignment.Center,
@@ -1741,15 +2312,15 @@ private fun GameDetailOverlay(
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {
-                    Text(spec.shortName, color = palette.accents[spec.accentIndex % palette.accents.size], fontFamily = fontFamily, fontSize = 30.sp, fontWeight = FontWeight.Bold)
+                    Text(spec.shortName, color = palette.accents[spec.accentIndex % palette.accents.size], fontFamily = fontFamily, fontSize = 28.sp, fontWeight = FontWeight.Bold)
                 }
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(game.title, color = palette.text, fontFamily = fontFamily, fontSize = 22.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(game.title, color = palette.text, fontFamily = fontFamily, fontSize = 21.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text("${spec.name} • ${game.fileName}", color = palette.sub, fontFamily = fontFamily, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("Played: ${playCount}x", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp)
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
@@ -1762,12 +2333,22 @@ private fun GameDetailOverlay(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
-                            .background(palette.surfaceSelected)
+                            .background(if (isFavorite) palette.accents[0] else palette.surfaceSelected)
                             .border(1.dp, palette.dim.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
                             .clickable(onClick = onToggleFavorite)
-                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
-                        Text(if (isFavorite) "★ Unfavorite" else "☆ Favorite", color = palette.text, fontFamily = fontFamily, fontSize = 13.sp)
+                        Text(if (isFavorite) "★ Fav" else "☆ Fav", color = if (isFavorite) palette.onAccent else palette.text, fontFamily = fontFamily, fontSize = 13.sp)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (isPinnedHome) palette.accents[2] else palette.surfaceSelected)
+                            .border(1.dp, palette.dim.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                            .clickable(onClick = onTogglePinHome)
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                    ) {
+                        Text(if (isPinnedHome) "✓ Pinned" else "+ Home", color = if (isPinnedHome) palette.onAccent else palette.text, fontFamily = fontFamily, fontSize = 13.sp)
                     }
                     Box(
                         modifier = Modifier
@@ -1775,13 +2356,13 @@ private fun GameDetailOverlay(
                             .background(palette.surface)
                             .border(1.dp, palette.dim.copy(alpha = 0.3f), RoundedCornerShape(10.dp))
                             .clickable(onClick = onDismiss)
-                            .padding(horizontal = 16.dp, vertical = 10.dp)
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
                         Text("Close", color = palette.sub, fontFamily = fontFamily, fontSize = 13.sp)
                     }
                 }
                 if (collections.isNotEmpty()) {
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(2.dp))
                     Text("Collections", color = palette.dim, fontFamily = fontFamily, fontSize = 11.sp)
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),

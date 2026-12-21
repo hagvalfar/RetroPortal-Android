@@ -62,6 +62,8 @@ class MainActivity : ComponentActivity() {
     private var recentKeys = mutableStateOf<List<String>>(emptyList())
     private var playCounts = mutableStateOf<Map<String, Int>>(emptyMap())
     private var hapticsEnabled = mutableStateOf(true)
+    private var pinnedHomeKeys = mutableStateOf<Set<String>>(emptySet())
+    private var swapButtons = mutableStateOf(false)
     private var collections = mutableStateOf<Map<String, Set<String>>>(emptyMap())
     private var raUsername = mutableStateOf("")
     private var raApiKey = mutableStateOf("")
@@ -128,6 +130,8 @@ class MainActivity : ComponentActivity() {
         recentKeys.value = prefs.getString("recent_keys", "")
             ?.split('\n')?.filter { it.isNotBlank() } ?: emptyList()
         hapticsEnabled.value = prefs.getBoolean("haptics_enabled", true)
+        pinnedHomeKeys.value = prefs.getStringSet("pinned_home_keys", emptySet())?.toSet() ?: emptySet()
+        swapButtons.value = prefs.getBoolean("swap_buttons", false)
         playCounts.value = loadPlayCounts()
         collections.value = loadCollections()
         raUsername.value = prefs.getString("ra_user", "") ?: ""
@@ -185,6 +189,22 @@ class MainActivity : ComponentActivity() {
                 recentKeys = recentKeys.value,
                 playCounts = playCounts.value,
                 hapticsEnabled = hapticsEnabled.value,
+                pinnedHomeKeys = pinnedHomeKeys.value,
+                onTogglePinHome = { pinKey ->
+                    val next = pinnedHomeKeys.value.toMutableSet()
+                    val added = next.add(pinKey)
+                    if (!added) next.remove(pinKey)
+                    pinnedHomeKeys.value = next
+                    prefs.edit().putStringSet("pinned_home_keys", next).apply()
+                    statusMessage.value = if (added) "Pinned to Home" else "Unpinned from Home"
+                },
+                swapButtons = swapButtons.value,
+                onToggleSwapButtons = {
+                    val next = !swapButtons.value
+                    swapButtons.value = next
+                    prefs.edit().putBoolean("swap_buttons", next).apply()
+                    statusMessage.value = if (next) "Button layout: Nintendo (A/B & X/Y swapped)" else "Button layout: Standard"
+                },
                 collections = collections.value,
                 raUsername = raUsername.value,
                 raApiKey = raApiKey.value,
