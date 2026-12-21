@@ -141,16 +141,16 @@ object PortalThemes {
             listOf(Color(0xFFD9542B), Color(0xFFE8A33C), Color(0xFFC08040), Color(0xFFF3E6D3)),
             Color(0xFF2A1A10), 8f, 0.06f, false,
         ),
-        // Inspired by iiSU / Wii U & 3DS clean console aesthetic
+        // Clean modern console aesthetic
         PortalThemePalette(
-            "iisu_clean", "iiSU Clean", "iiSU Clean",
+            "portal_clean", "Portal Clean", "Portal Clean",
             Color(0xFFF2F5FA), Color(0xFFE2E8F0), Color(0xFFFFFFFF), Color(0xFFDBEAFE),
             Color(0xFF0F172A), Color(0xFF475569), Color(0xFF64748B),
             listOf(Color(0xFF0EA5E9), Color(0xFF38BDF8), Color(0xFF6366F1), Color(0xFF0284C7)),
             Color(0xFFFFFFFF), 18f, 0.0f, false,
         ),
         PortalThemePalette(
-            "wiisu_sky", "WiiSU Sky", "WiiSU Himmel",
+            "sky_breeze", "Sky Breeze", "Himmel Brise",
             Color(0xFF0B1F3A), Color(0xFF163A63), Color(0xFF1B4575), Color(0xFF2563EB),
             Color(0xFFF8FAFC), Color(0xFFBAE6FD), Color(0xFF7DD3FC),
             listOf(Color(0xFF38BDF8), Color(0xFF818CF8), Color(0xFF34D399), Color(0xFF60A5FA)),
@@ -158,5 +158,12 @@ object PortalThemes {
         ),
     )
 
-    fun byId(id: String?): PortalThemePalette = all.firstOrNull { it.id == id } ?: all.first()
+    fun byId(id: String?): PortalThemePalette {
+        val normalized = when (id) {
+            "iisu_clean" -> "portal_clean"
+            "wiisu_sky" -> "sky_breeze"
+            else -> id
+        }
+        return all.firstOrNull { it.id == normalized } ?: all.first()
+    }
 }

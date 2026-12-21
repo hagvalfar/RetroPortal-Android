@@ -1528,7 +1528,7 @@ private fun SystemTab(
                         palette = palette,
                         fontFamily = fontFamily,
                         title = "Game List Layout: ${if (gameGridView) "Tiles (Cover Grid)" else "List"}",
-                        subtitle = "Switch between iiSU-style cover tiles and compact list rows",
+                        subtitle = "Switch between cover tiles and compact list rows",
                         onClick = onToggleGameView,
                     )
                 }
@@ -1978,7 +1978,7 @@ private fun SystemTab(
 
             SystemSection.ABOUT -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item {
-                    RetroListRow(palette, fontFamily, "RetroPortal Android v0.2.0", "iiSU-inspired visuals-first UI in PortalRetro aesthetic (RG477M)", onClick = {})
+                    RetroListRow(palette, fontFamily, "RetroPortal Android v0.2.0", "Visuals-first retro launcher for Anbernic RG477M", onClick = {})
                 }
                 item {
                     RetroListRow(palette, fontFamily, "Library Cache", "$totalGames games across $totalSystems systems • $coverCount covers cached", onClick = {})
@@ -2686,7 +2686,7 @@ private fun SetupWizardOverlay(
                         }
                         item {
                             val featured = remember {
-                                listOf("portal", "pixel16", "iisu_clean", "wiisu_sky", "dmg", "crt_amber", "snes", "cyber")
+                                listOf("portal", "pixel16", "portal_clean", "sky_breeze", "dmg", "crt_amber", "snes", "cyber")
                                     .mapNotNull { id -> PortalThemes.all.firstOrNull { it.id == id } }
                                     .ifEmpty { PortalThemes.all.take(8) }
                             }
