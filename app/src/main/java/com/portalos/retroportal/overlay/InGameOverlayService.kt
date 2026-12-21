@@ -387,6 +387,21 @@ class InGameOverlayService : Service() {
         }
         buttonsCol.addView(scaleBtn, btnLp())
 
+        // RGB Joystick LEDs Quick Toggle (RG477M led_enable / KEY_LIGHT_SWITCH)
+        val rgbOnInit = Rg477mHardware.readRgbEnabled(this)
+        val rgbBtn = makeActionBtn("RGB LEDs: ${if (rgbOnInit) "ON" else "OFF"}", if (rgbOnInit) "#6D28D9" else "#1F2937") {}
+        rgbBtn.setOnClickListener {
+            val next = !Rg477mHardware.readRgbEnabled(this)
+            if (Rg477mHardware.writeRgbEnabled(this, next)) {
+                rgbBtn.text = "RGB LEDs: ${if (next) "ON" else "OFF"}"
+                styleBtn(rgbBtn, if (next) "#6D28D9" else "#1F2937")
+                toast("RGB LEDs: ${if (next) "ON" else "OFF"}")
+            } else {
+                toast("Grant 'Modify System Settings' in Portal Retro")
+            }
+        }
+        buttonsCol.addView(rgbBtn, btnLp())
+
         // Save State / Load State (RetroArch UDP)
         val stateRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val saveBtn = makeActionBtn("Save State", "#065F46") {

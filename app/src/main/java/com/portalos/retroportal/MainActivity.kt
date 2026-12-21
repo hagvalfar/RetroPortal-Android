@@ -95,6 +95,9 @@ class MainActivity : ComponentActivity() {
     private var canDrawOverlays = mutableStateOf(false)
     private var canWriteSysSettings = mutableStateOf(false)
     private var hasCapturePerm = mutableStateOf(false)
+    private var rgbEnabled = mutableStateOf(true)
+    private var rgbEffect = mutableIntStateOf(3)
+    private var rgbBrightness = mutableIntStateOf(50)
 
     private val requestScreenCapture =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
@@ -166,6 +169,9 @@ class MainActivity : ComponentActivity() {
         canDrawOverlays.value = Settings.canDrawOverlays(this)
         canWriteSysSettings.value = Rg477mHardware.canWriteSettings(this)
         hasCapturePerm.value = ScreenCaptureHelper.hasPermission()
+        rgbEnabled.value = Rg477mHardware.readRgbEnabled(this)
+        rgbEffect.intValue = Rg477mHardware.readRgbEffect(this)
+        rgbBrightness.intValue = Rg477mHardware.readRgbBrightness(this)
         playCounts.value = loadPlayCounts()
         collections.value = loadCollections()
         raUsername.value = prefs.getString("ra_user", "") ?: ""
@@ -503,6 +509,55 @@ class MainActivity : ComponentActivity() {
                         InGameOverlayService.togglePanel(this)
                     }
                 },
+                rgbEnabled = rgbEnabled.value,
+                rgbEffect = rgbEffect.intValue,
+                rgbBrightness = rgbBrightness.intValue,
+                onToggleRgb = {
+                    if (!Rg477mHardware.canWriteSettings(this)) {
+                        startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
+                        statusMessage.value = "Grant 'Modify system settings' for RGB LEDs"
+                    } else {
+                        val next = !rgbEnabled.value
+                        if (Rg477mHardware.writeRgbEnabled(this, next)) {
+                            rgbEnabled.value = next
+                            statusMessage.value = "RGB Lighting: ${if (next) "ON" else "OFF"}"
+                        } else {
+                            statusMessage.value = "Could not update RGB LED setting"
+                        }
+                    }
+                },
+                onCycleRgbEffect = {
+                    if (!Rg477mHardware.canWriteSettings(this)) {
+                        startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
+                        statusMessage.value = "Grant 'Modify system settings' for RGB LEDs"
+                    } else {
+                        val list = Rg477mHardware.RGB_EFFECTS
+                        val idx = list.indexOfFirst { it.first == rgbEffect.intValue }
+                        val next = list[(idx + 1) % list.size]
+                        if (Rg477mHardware.writeRgbEffect(this, next.first)) {
+                            rgbEffect.intValue = next.first
+                            statusMessage.value = "RGB Effect: ${next.second}"
+                        } else {
+                            statusMessage.value = "Could not update RGB effect"
+                        }
+                    }
+                },
+                onCycleRgbBrightness = {
+                    if (!Rg477mHardware.canWriteSettings(this)) {
+                        startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
+                        statusMessage.value = "Grant 'Modify system settings' for RGB LEDs"
+                    } else {
+                        val levels = Rg477mHardware.RGB_BRIGHTNESS_LEVELS
+                        val idx = levels.indexOfFirst { it >= rgbBrightness.intValue }.let { if (it < 0) 0 else it }
+                        val next = levels[(idx + 1) % levels.size]
+                        if (Rg477mHardware.writeRgbBrightness(this, next)) {
+                            rgbBrightness.intValue = next
+                            statusMessage.value = "RGB Brightness: $next%"
+                        } else {
+                            statusMessage.value = "Could not update RGB brightness"
+                        }
+                    }
+                },
             )
         }
     }
@@ -516,6 +571,9 @@ class MainActivity : ComponentActivity() {
         canDrawOverlays.value = Settings.canDrawOverlays(this)
         canWriteSysSettings.value = Rg477mHardware.canWriteSettings(this)
         hasCapturePerm.value = ScreenCaptureHelper.hasPermission()
+        rgbEnabled.value = Rg477mHardware.readRgbEnabled(this)
+        rgbEffect.intValue = Rg477mHardware.readRgbEffect(this)
+        rgbBrightness.intValue = Rg477mHardware.readRgbBrightness(this)
         if (overlayEnabled.value && canDrawOverlays.value && !InGameOverlayService.isRunning) {
             InGameOverlayService.start(this)
         }

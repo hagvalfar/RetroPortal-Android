@@ -54,6 +54,7 @@ import com.portalos.retroportal.data.RaUserSummary
 import com.portalos.retroportal.data.RetroGame
 import com.portalos.retroportal.data.RetroSystemSpec
 import com.portalos.retroportal.data.RetroSystems
+import com.portalos.retroportal.overlay.Rg477mHardware
 import com.portalos.retroportal.ui.theme.PixelFontFamily
 import com.portalos.retroportal.ui.theme.PortalThemePalette
 import com.portalos.retroportal.ui.theme.PortalThemes
@@ -79,7 +80,8 @@ enum class SystemSection(val title: String, val badge: String, val accentIdx: In
     ACHIEVEMENTS("RetroAchievements", "RA", 0),
     MEDIA("Covers & Audio", "SFX", 2),
     OVERLAY("Overlay & HUD", "HUD", 0),
-    INPUT("Input & Controls", "PAD", 1),
+    RGB("RGB Lighting", "RGB", 1),
+    INPUT("Input & Controls", "PAD", 2),
     EMULATORS("Emulators", "EMU", 3),
     ABOUT("System Info", "INF", 0),
 }
@@ -181,6 +183,12 @@ fun PortalRetroScreen(
     onToggleOverlayHudDefault: () -> Unit,
     onRequestScreenCapture: () -> Unit,
     onTestOpenOverlay: () -> Unit,
+    rgbEnabled: Boolean,
+    rgbEffect: Int,
+    rgbBrightness: Int,
+    onToggleRgb: () -> Unit,
+    onCycleRgbEffect: () -> Unit,
+    onCycleRgbBrightness: () -> Unit,
 ) {
     var activeTab by remember { mutableStateOf(PortalTab.HOME) }
     var selectedSystem by remember { mutableStateOf<RetroSystemSpec?>(null) }
@@ -516,6 +524,12 @@ fun PortalRetroScreen(
                         onToggleOverlayHudDefault = onToggleOverlayHudDefault,
                         onRequestScreenCapture = onRequestScreenCapture,
                         onTestOpenOverlay = onTestOpenOverlay,
+                        rgbEnabled = rgbEnabled,
+                        rgbEffect = rgbEffect,
+                        rgbBrightness = rgbBrightness,
+                        onToggleRgb = onToggleRgb,
+                        onCycleRgbEffect = onCycleRgbEffect,
+                        onCycleRgbBrightness = onCycleRgbBrightness,
                         hapticsEnabled = hapticsEnabled,
                         onToggleHaptics = onToggleHaptics,
                         swapButtons = swapButtons,
@@ -1664,6 +1678,12 @@ private fun SystemTab(
     onToggleOverlayHudDefault: () -> Unit,
     onRequestScreenCapture: () -> Unit,
     onTestOpenOverlay: () -> Unit,
+    rgbEnabled: Boolean,
+    rgbEffect: Int,
+    rgbBrightness: Int,
+    onToggleRgb: () -> Unit,
+    onCycleRgbEffect: () -> Unit,
+    onCycleRgbBrightness: () -> Unit,
     hapticsEnabled: Boolean,
     onToggleHaptics: () -> Unit,
     swapButtons: Boolean,
@@ -1705,6 +1725,7 @@ private fun SystemTab(
                             else -> "L3+R3"
                         }
                     }"
+                    SystemSection.RGB -> "${if (rgbEnabled) "ON" else "OFF"} • ${Rg477mHardware.rgbEffectLabel(rgbEffect)} • $rgbBrightness%"
                     SystemSection.INPUT -> "${if (swapButtons) "Nintendo A/B" else "Standard"} • Haptics: ${if (hapticsEnabled) "ON" else "OFF"}"
                     SystemSection.EMULATORS -> "ARMSX2 (PS2), Dolphin, Azahar, RetroArch..."
                     SystemSection.ABOUT -> "RG477M 4:3 • RetroPortal 0.2.0"
@@ -2236,6 +2257,47 @@ private fun SystemTab(
                         title = "Display Over Other Apps: ${if (canDrawOverlays) "Granted" else "Tap to Grant"}",
                         subtitle = "Required system permission for the right-edge swipe handle",
                         onClick = onGrantOverlayPerm,
+                    )
+                }
+            }
+
+            SystemSection.RGB -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (!canWriteSysSettings) {
+                    item {
+                        RetroListRow(
+                            palette = palette,
+                            fontFamily = fontFamily,
+                            title = "Grant Hardware Control (WRITE_SETTINGS)",
+                            subtitle = "Required once so Portal Retro can control RG477M joystick RGB LEDs (no root)",
+                            onClick = onGrantWriteSettings,
+                        )
+                    }
+                }
+                item {
+                    RetroListRow(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        title = "RGB Joystick Lighting: ${if (rgbEnabled) "ON" else "OFF"}",
+                        subtitle = "Controls RG477M led_enable & KEY_LIGHT_SWITCH",
+                        onClick = onToggleRgb,
+                    )
+                }
+                item {
+                    RetroListRow(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        title = "RGB Effect: ${Rg477mHardware.rgbEffectLabel(rgbEffect)}",
+                        subtitle = "Tap / A to cycle (Static, Breathing, Rainbow, Chasing/Pulse, Gradient, Marquee)",
+                        onClick = onCycleRgbEffect,
+                    )
+                }
+                item {
+                    RetroListRow(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        title = "RGB Brightness: $rgbBrightness%",
+                        subtitle = "Tap / A to cycle brightness (10% / 25% / 50% / 75% / 100%)",
+                        onClick = onCycleRgbBrightness,
                     )
                 }
             }

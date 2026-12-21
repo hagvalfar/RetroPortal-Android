@@ -20,10 +20,24 @@ object Rg477mHardware {
     const val KEY_CPU_MODE = "cpu_mode"
     const val KEY_FAN_MODE = "fan_mode"
     const val KEY_SCALING_MODE = "switch_resolution_by_mode"
+    const val KEY_LED_ENABLE = "led_enable"
+    const val KEY_LED_EFFECT = "led_effect"
+    const val KEY_LIGHT_SWITCH = "KEY_LIGHT_SWITCH"
+    const val KEY_LIGHT_LEVEL = "KEY_LIGHT_RELEASE_LEVEL"
+    const val KEY_LIGHT_MODE = "KEY_LIGHT_RELEASE_MODE"
 
     val CPU_MODES = listOf(0 to "Eco", 1 to "Balanced", 2 to "Turbo")
     val FAN_MODES = listOf(0 to "Auto", 1 to "Low", 2 to "High", 3 to "Max")
     val SCALING_MODES = listOf("Default", "Fit 4:3", "Stretch")
+    val RGB_EFFECTS = listOf(
+        0 to "Off / Static",
+        1 to "Breathing",
+        2 to "Rainbow",
+        3 to "Chasing / Pulse",
+        4 to "Gradient",
+        5 to "Marquee",
+    )
+    val RGB_BRIGHTNESS_LEVELS = listOf(10, 25, 50, 75, 100)
 
     fun canWriteSettings(context: Context): Boolean = Settings.System.canWrite(context)
 
@@ -60,6 +74,52 @@ object Rg477mHardware {
 
     fun cpuLabel(mode: Int): String = CPU_MODES.firstOrNull { it.first == mode }?.second ?: "Balanced"
     fun fanLabel(mode: Int): String = FAN_MODES.firstOrNull { it.first == mode }?.second ?: "Auto"
+    fun rgbEffectLabel(effect: Int): String = RGB_EFFECTS.firstOrNull { it.first == effect }?.second ?: "Mode $effect"
+
+    fun readRgbEnabled(context: Context): Boolean =
+        runCatching { Settings.System.getInt(context.contentResolver, KEY_LED_ENABLE, 1) != 0 }.getOrDefault(true)
+
+    fun writeRgbEnabled(context: Context, enabled: Boolean): Boolean {
+        if (!canWriteSettings(context)) return false
+        val v = if (enabled) 1 else 0
+        return runCatching {
+            val a = Settings.System.putInt(context.contentResolver, KEY_LED_ENABLE, v)
+            val b = Settings.System.putInt(context.contentResolver, KEY_LIGHT_SWITCH, v)
+            a || b
+        }.getOrDefault(false)
+    }
+
+    fun readRgbEffect(context: Context): Int =
+        runCatching { Settings.System.getInt(context.contentResolver, KEY_LED_EFFECT, 3) }.getOrDefault(3)
+
+    fun writeRgbEffect(context: Context, effect: Int): Boolean {
+        if (!canWriteSettings(context)) return false
+        return runCatching {
+            val a = Settings.System.putInt(context.contentResolver, KEY_LED_EFFECT, effect)
+            val b = Settings.System.putInt(context.contentResolver, KEY_LIGHT_MODE, effect)
+            a || b
+        }.getOrDefault(false)
+    }
+
+    fun readRgbBrightness(context: Context): Int =
+        runCatching { Settings.System.getInt(context.contentResolver, KEY_LIGHT_LEVEL, 50) }.getOrDefault(50)
+
+    fun writeRgbBrightness(context: Context, level: Int): Boolean {
+        if (!canWriteSettings(context)) return false
+        return runCatching {
+            Settings.System.putInt(context.contentResolver, KEY_LIGHT_LEVEL, level.coerceIn(0, 100))
+        }.getOrDefault(false)
+    }
+
+    fun readKeyLightSwitch(context: Context): Boolean =
+        runCatching { Settings.System.getInt(context.contentResolver, KEY_LIGHT_SWITCH, 1) != 0 }.getOrDefault(true)
+
+    fun writeKeyLightSwitch(context: Context, enabled: Boolean): Boolean {
+        if (!canWriteSettings(context)) return false
+        return runCatching {
+            Settings.System.putInt(context.contentResolver, KEY_LIGHT_SWITCH, if (enabled) 1 else 0)
+        }.getOrDefault(false)
+    }
 
     @Suppress("DEPRECATION")
     fun readRefreshRateHz(context: Context): Int = runCatching {
