@@ -3,6 +3,7 @@ package com.portalos.retroportal
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
@@ -35,6 +36,9 @@ import com.portalos.retroportal.data.RetroSystemSpec
 import com.portalos.retroportal.data.RetroSystems
 import com.portalos.retroportal.data.RomCache
 import com.portalos.retroportal.data.RomScanner
+import com.portalos.retroportal.overlay.InGameOverlayService
+import com.portalos.retroportal.overlay.Rg477mHardware
+import com.portalos.retroportal.overlay.ScreenCaptureHelper
 import com.portalos.retroportal.ui.screens.DeviceStatus
 import com.portalos.retroportal.ui.screens.PortalRetroScreen
 import com.portalos.retroportal.ui.theme.PortalThemePalette
@@ -84,6 +88,26 @@ class MainActivity : ComponentActivity() {
     private var bgmStyle = mutableStateOf(BgmStyle.ZEN)
     private var bgmVolume = mutableIntStateOf(5)
     private var launchJingle = mutableStateOf(true)
+    private var overlayEnabled = mutableStateOf(false)
+    private var overlayHotkey = mutableStateOf("l3_r3")
+    private var overlayHudDefault = mutableStateOf(false)
+    private var canDrawOverlays = mutableStateOf(false)
+    private var canWriteSysSettings = mutableStateOf(false)
+    private var hasCapturePerm = mutableStateOf(false)
+
+    private val requestScreenCapture =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+            if (res.resultCode == RESULT_OK && res.data != null) {
+                ScreenCaptureHelper.storePermission(res.resultCode, res.data)
+                hasCapturePerm.value = true
+                if (overlayEnabled.value && Settings.canDrawOverlays(this)) {
+                    InGameOverlayService.start(this)
+                }
+                statusMessage.value = "Screen Capture ready (Screenshot & Video)"
+            } else {
+                statusMessage.value = "Screen Capture cancelled"
+            }
+        }
 
     private val requestLegacyStorage =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -134,6 +158,12 @@ class MainActivity : ComponentActivity() {
         pinnedHomeKeys.value = prefs.getStringSet("pinned_home_keys", emptySet())?.toSet() ?: emptySet()
         swapButtons.value = prefs.getBoolean("swap_buttons", false)
         showOnboarding.value = !prefs.getBoolean("onboarding_done", false)
+        overlayEnabled.value = prefs.getBoolean("overlay_enabled", false)
+        overlayHotkey.value = prefs.getString("overlay_hotkey", "l3_r3") ?: "l3_r3"
+        overlayHudDefault.value = prefs.getBoolean("overlay_hud_default", false)
+        canDrawOverlays.value = Settings.canDrawOverlays(this)
+        canWriteSysSettings.value = Rg477mHardware.canWriteSettings(this)
+        hasCapturePerm.value = ScreenCaptureHelper.hasPermission()
         playCounts.value = loadPlayCounts()
         collections.value = loadCollections()
         raUsername.value = prefs.getString("ra_user", "") ?: ""
@@ -397,6 +427,68 @@ class MainActivity : ComponentActivity() {
                     launchJingle.value = next
                     prefs.edit().putBoolean("launch_jingle", next).apply()
                 },
+                overlayEnabled = overlayEnabled.value,
+                overlayHotkey = overlayHotkey.value,
+                overlayHudDefault = overlayHudDefault.value,
+                canDrawOverlays = canDrawOverlays.value,
+                canWriteSysSettings = canWriteSysSettings.value,
+                hasCapturePerm = hasCapturePerm.value,
+                onToggleOverlay = {
+                    if (!Settings.canDrawOverlays(this)) {
+                        startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                        statusMessage.value = "Grant 'Display over other apps' permission"
+                    } else {
+                        val next = !overlayEnabled.value
+                        overlayEnabled.value = next
+                        prefs.edit().putBoolean("overlay_enabled", next).apply()
+                        if (next) InGameOverlayService.start(this) else InGameOverlayService.stop(this)
+                        statusMessage.value = "In-Game Overlay: ${if (next) "ON" else "OFF"}"
+                    }
+                },
+                onGrantOverlayPerm = {
+                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                },
+                onGrantWriteSettings = {
+                    startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
+                },
+                onOpenHotkeyAccessibility = {
+                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    statusMessage.value = "Enable 'Portal Retro In-Game Hotkey'"
+                },
+                onCycleOverlayHotkey = {
+                    val order = listOf("l3_r3", "f10", "select_start")
+                    val idx = order.indexOf(overlayHotkey.value)
+                    val next = order[(idx + 1) % order.size]
+                    overlayHotkey.value = next
+                    prefs.edit().putString("overlay_hotkey", next).apply()
+                    statusMessage.value = "Overlay hotkey: ${
+                        when (next) {
+                            "f10" -> "F10 (RG Key)"
+                            "select_start" -> "SELECT + START"
+                            else -> "L3 + R3"
+                        }
+                    }"
+                },
+                onToggleOverlayHudDefault = {
+                    val next = !overlayHudDefault.value
+                    overlayHudDefault.value = next
+                    prefs.edit().putBoolean("overlay_hud_default", next).apply()
+                    if (InGameOverlayService.isRunning) {
+                        startService(Intent(this, InGameOverlayService::class.java).setAction(InGameOverlayService.ACTION_TOGGLE_HUD))
+                    }
+                    statusMessage.value = "Default HUD: ${if (next) "ON" else "OFF"}"
+                },
+                onRequestScreenCapture = {
+                    val mgr = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                    requestScreenCapture.launch(mgr.createScreenCaptureIntent())
+                },
+                onTestOpenOverlay = {
+                    if (!Settings.canDrawOverlays(this)) {
+                        startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                    } else {
+                        InGameOverlayService.togglePanel(this)
+                    }
+                },
             )
         }
     }
@@ -407,6 +499,12 @@ class MainActivity : ComponentActivity() {
         refreshAppsAndPacks()
         refreshEmulators()
         deviceStatus.value = readDeviceStatus()
+        canDrawOverlays.value = Settings.canDrawOverlays(this)
+        canWriteSysSettings.value = Rg477mHardware.canWriteSettings(this)
+        hasCapturePerm.value = ScreenCaptureHelper.hasPermission()
+        if (overlayEnabled.value && canDrawOverlays.value && !InGameOverlayService.isRunning) {
+            InGameOverlayService.start(this)
+        }
         if (bgmEnabled.value) bgmPlayer.startIfNeeded()
         val granted = hasAllFilesAccess()
         val wasGranted = allFilesGranted.value

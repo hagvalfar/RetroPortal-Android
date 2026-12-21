@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">RetroPortal</string>
+    <string name="overlay_hotkey_desc">Intercepts your chosen Portal Retro in-game hotkey (e.g. L3+R3 or F10) to open the floating performance &amp; quick-actions overlay over emulators.</string>
 </resources>

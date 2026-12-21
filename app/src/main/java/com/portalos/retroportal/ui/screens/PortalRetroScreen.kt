@@ -78,6 +78,7 @@ enum class SystemSection(val title: String, val badge: String, val accentIdx: In
     COLLECTIONS("Collections", "COL", 2),
     ACHIEVEMENTS("RetroAchievements", "RA", 0),
     MEDIA("Covers & Audio", "SFX", 2),
+    OVERLAY("Overlay & HUD", "HUD", 0),
     INPUT("Input & Controls", "PAD", 1),
     EMULATORS("Emulators", "EMU", 3),
     ABOUT("System Info", "INF", 0),
@@ -163,6 +164,20 @@ fun PortalRetroScreen(
     onCycleBgmVolume: () -> Unit,
     onNextBgmTrack: () -> Unit,
     onToggleLaunchJingle: () -> Unit,
+    overlayEnabled: Boolean,
+    overlayHotkey: String,
+    overlayHudDefault: Boolean,
+    canDrawOverlays: Boolean,
+    canWriteSysSettings: Boolean,
+    hasCapturePerm: Boolean,
+    onToggleOverlay: () -> Unit,
+    onGrantOverlayPerm: () -> Unit,
+    onGrantWriteSettings: () -> Unit,
+    onOpenHotkeyAccessibility: () -> Unit,
+    onCycleOverlayHotkey: () -> Unit,
+    onToggleOverlayHudDefault: () -> Unit,
+    onRequestScreenCapture: () -> Unit,
+    onTestOpenOverlay: () -> Unit,
 ) {
     var activeTab by remember { mutableStateOf(PortalTab.HOME) }
     var selectedSystem by remember { mutableStateOf<RetroSystemSpec?>(null) }
@@ -466,6 +481,20 @@ fun PortalRetroScreen(
                         onCycleBgmVolume = onCycleBgmVolume,
                         onNextBgmTrack = onNextBgmTrack,
                         onToggleLaunchJingle = onToggleLaunchJingle,
+                        overlayEnabled = overlayEnabled,
+                        overlayHotkey = overlayHotkey,
+                        overlayHudDefault = overlayHudDefault,
+                        canDrawOverlays = canDrawOverlays,
+                        canWriteSysSettings = canWriteSysSettings,
+                        hasCapturePerm = hasCapturePerm,
+                        onToggleOverlay = onToggleOverlay,
+                        onGrantOverlayPerm = onGrantOverlayPerm,
+                        onGrantWriteSettings = onGrantWriteSettings,
+                        onOpenHotkeyAccessibility = onOpenHotkeyAccessibility,
+                        onCycleOverlayHotkey = onCycleOverlayHotkey,
+                        onToggleOverlayHudDefault = onToggleOverlayHudDefault,
+                        onRequestScreenCapture = onRequestScreenCapture,
+                        onTestOpenOverlay = onTestOpenOverlay,
                         hapticsEnabled = hapticsEnabled,
                         onToggleHaptics = onToggleHaptics,
                         swapButtons = swapButtons,
@@ -1462,6 +1491,20 @@ private fun SystemTab(
     onCycleBgmVolume: () -> Unit,
     onNextBgmTrack: () -> Unit,
     onToggleLaunchJingle: () -> Unit,
+    overlayEnabled: Boolean,
+    overlayHotkey: String,
+    overlayHudDefault: Boolean,
+    canDrawOverlays: Boolean,
+    canWriteSysSettings: Boolean,
+    hasCapturePerm: Boolean,
+    onToggleOverlay: () -> Unit,
+    onGrantOverlayPerm: () -> Unit,
+    onGrantWriteSettings: () -> Unit,
+    onOpenHotkeyAccessibility: () -> Unit,
+    onCycleOverlayHotkey: () -> Unit,
+    onToggleOverlayHudDefault: () -> Unit,
+    onRequestScreenCapture: () -> Unit,
+    onTestOpenOverlay: () -> Unit,
     hapticsEnabled: Boolean,
     onToggleHaptics: () -> Unit,
     swapButtons: Boolean,
@@ -1494,6 +1537,13 @@ private fun SystemTab(
                     SystemSection.COLLECTIONS -> "${collections.size} custom collection(s)"
                     SystemSection.ACHIEVEMENTS -> raSummary?.let { "${it.totalPoints} pts • #${it.rank}" } ?: "Not connected"
                     SystemSection.MEDIA -> "$coverCount covers • BGM: ${if (bgmEnabled) bgmStyle.label else "Off"}"
+                    SystemSection.OVERLAY -> "${if (overlayEnabled) "ON" else "OFF"} • Hotkey: ${
+                        when (overlayHotkey) {
+                            "f10" -> "F10"
+                            "select_start" -> "SEL+ST"
+                            else -> "L3+R3"
+                        }
+                    }"
                     SystemSection.INPUT -> "${if (swapButtons) "Nintendo A/B" else "Standard"} • Haptics: ${if (hapticsEnabled) "ON" else "OFF"}"
                     SystemSection.EMULATORS -> "ARMSX2 (PS2), Dolphin, Azahar, RetroArch..."
                     SystemSection.ABOUT -> "RG477M 4:3 • RetroPortal 0.2.0"
@@ -1934,6 +1984,86 @@ private fun SystemTab(
                         title = "Game Launch Sound: ${if (launchJingle) "ON" else "OFF"}",
                         subtitle = "Plays PortalRetro retro_launch.wav when starting a game",
                         onClick = onToggleLaunchJingle,
+                    )
+                }
+            }
+
+            SystemSection.OVERLAY -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                item {
+                    RetroListRow(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        title = "In-Game Overlay: ${if (overlayEnabled) "ON" else "OFF"}",
+                        subtitle = if (canDrawOverlays) "Right-edge swipe handle + quick panel active over emulators" else "Tap / A to grant 'Display over other apps' permission",
+                        onClick = onToggleOverlay,
+                    )
+                }
+                item {
+                    RetroListRow(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        title = "Test / Open Overlay Now",
+                        subtitle = "Opens the floating right-side drawer immediately",
+                        onClick = onTestOpenOverlay,
+                    )
+                }
+                item {
+                    val hkLabel = when (overlayHotkey) {
+                        "f10" -> "F10 (RG477M Function Key)"
+                        "select_start" -> "SELECT + START"
+                        else -> "L3 + R3 (Recommended)"
+                    }
+                    RetroListRow(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        title = "In-Game Hotkey: $hkLabel",
+                        subtitle = "Tap / A to cycle hotkey combo",
+                        onClick = onCycleOverlayHotkey,
+                    )
+                }
+                item {
+                    RetroListRow(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        title = "Enable Hotkey Accessibility Service",
+                        subtitle = "Required so Android lets your hotkey open the overlay inside emulators",
+                        onClick = onOpenHotkeyAccessibility,
+                    )
+                }
+                item {
+                    RetroListRow(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        title = "RG477M Hardware Control: ${if (canWriteSysSettings) "Granted" else "Tap to Grant"}",
+                        subtitle = "Enables real cpu_mode, fan_mode & scaling tweaks via WRITE_SETTINGS (no root)",
+                        onClick = onGrantWriteSettings,
+                    )
+                }
+                item {
+                    RetroListRow(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        title = "Screen Capture (Screenshot & Video): ${if (hasCapturePerm) "Ready" else "Tap to Enable"}",
+                        subtitle = "Grants MediaProjection for PNG screenshots & MP4 recording inside the overlay",
+                        onClick = onRequestScreenCapture,
+                    )
+                }
+                item {
+                    RetroListRow(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        title = "Show HUD on Start: ${if (overlayHudDefault) "ON" else "OFF"}",
+                        subtitle = "Shows top-left Hz / RAM% / Temp°C / Power mode pill",
+                        onClick = onToggleOverlayHudDefault,
+                    )
+                }
+                item {
+                    RetroListRow(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        title = "Display Over Other Apps: ${if (canDrawOverlays) "Granted" else "Tap to Grant"}",
+                        subtitle = "Required system permission for the right-edge swipe handle",
+                        onClick = onGrantOverlayPerm,
                     )
                 }
             }
