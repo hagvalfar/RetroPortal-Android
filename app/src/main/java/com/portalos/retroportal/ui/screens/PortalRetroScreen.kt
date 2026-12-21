@@ -980,7 +980,6 @@ private fun GamesTab(
     onToggleFavorite: (RetroGame) -> Unit,
     onOpenGame: (RetroSystemSpec, RetroGame) -> Unit,
 ) {
-    var query by remember(selectedSystem) { mutableStateOf("") }
     var sortMode by remember(selectedSystem) { mutableStateOf(GameSort.AZ) }
 
     val visibleSystems = remember(gamesBySystem, hiddenSystems, autoHideEmpty, installedStandaloneIds) {
@@ -1035,13 +1034,11 @@ private fun GamesTab(
         }
     } else {
         val raw = gamesBySystem[selectedSystem.id].orEmpty()
-        val filtered = remember(raw, query, sortMode, favorites) {
-            val q = query.trim().lowercase()
-            val base = if (q.isEmpty()) raw else raw.filter { it.title.lowercase().contains(q) || it.fileName.lowercase().contains(q) }
+        val filtered = remember(raw, sortMode, favorites) {
             when (sortMode) {
-                GameSort.AZ -> base.sortedBy { it.title.lowercase() }
-                GameSort.ZA -> base.sortedByDescending { it.title.lowercase() }
-                GameSort.FAV -> base.sortedWith(compareByDescending<RetroGame> { it.key in favorites }.thenBy { it.title.lowercase() })
+                GameSort.AZ -> raw.sortedBy { it.title.lowercase() }
+                GameSort.ZA -> raw.sortedByDescending { it.title.lowercase() }
+                GameSort.FAV -> raw.sortedWith(compareByDescending<RetroGame> { it.key in favorites }.thenBy { it.title.lowercase() })
             }
         }
 
@@ -1069,21 +1066,6 @@ private fun GamesTab(
                     fontWeight = FontWeight.Bold,
                 )
                 Spacer(Modifier.weight(1f))
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    singleLine = true,
-                    placeholder = { Text("Search...", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp) },
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = palette.text,
-                        unfocusedTextColor = palette.text,
-                        focusedBorderColor = palette.accents[3],
-                        unfocusedBorderColor = palette.dim.copy(alpha = 0.4f),
-                        focusedContainerColor = palette.surface,
-                        unfocusedContainerColor = palette.surface,
-                    ),
-                    modifier = Modifier.width(210.dp).height(48.dp),
-                )
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(palette.radiusDp.dp))
@@ -1491,30 +1473,59 @@ private fun SystemTab(
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                                 rowThemes.forEach { th ->
                                     val active = th.id == palette.id
+                                    var focused by remember { mutableStateOf(false) }
+                                    val scale by animateFloatAsState(if (focused) 1.045f else 1f, tween(110), label = "themeScale")
+                                    val borderColor = when {
+                                        focused -> palette.text
+                                        active -> th.accents[3]
+                                        else -> th.dim.copy(alpha = 0.4f)
+                                    }
+                                    val borderWidth = when {
+                                        focused -> 4.dp
+                                        active -> 2.5.dp
+                                        else -> 1.dp
+                                    }
                                     Column(
                                         modifier = Modifier
                                             .weight(1f)
+                                            .graphicsLayer { scaleX = scale; scaleY = scale }
                                             .clip(RoundedCornerShape(th.radiusDp.dp))
                                             .background(Brush.verticalGradient(listOf(th.bgTop, th.bgBottom)))
                                             .border(
-                                                width = if (active) 3.dp else 1.dp,
-                                                color = if (active) th.accents[3] else th.dim.copy(alpha = 0.4f),
+                                                width = borderWidth,
+                                                color = borderColor,
                                                 shape = RoundedCornerShape(th.radiusDp.dp),
                                             )
+                                            .onFocusChanged { focused = it.isFocused }
                                             .focusable()
                                             .clickable { onSelectTheme(th) }
                                             .padding(12.dp),
                                         verticalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
-                                        Text(
-                                            if (active) "✓ ${th.nameEn}" else th.nameEn,
-                                            color = th.text,
-                                            fontFamily = if (th.pixel) PixelFontFamily else FontFamily.SansSerif,
-                                            fontSize = 14.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text(
+                                                if (active) "✓ ${th.nameEn}" else th.nameEn,
+                                                color = th.text,
+                                                fontFamily = if (th.pixel) PixelFontFamily else FontFamily.SansSerif,
+                                                fontSize = 14.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            if (focused) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(8.dp)
+                                                        .clip(RoundedCornerShape(if (th.pixel) 0.dp else 4.dp))
+                                                        .background(palette.accents[3])
+                                                )
+                                            }
+                                        }
                                         Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                             th.accents.forEach { a ->
                                                 Box(modifier = Modifier.size(width = 22.dp, height = 7.dp).background(a))
