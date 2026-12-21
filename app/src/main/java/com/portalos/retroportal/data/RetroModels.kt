@@ -3,6 +3,10 @@ package com.portalos.retroportal.data
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
 
@@ -12,6 +16,7 @@ data class RetroSystemSpec(
     val shortName: String,
     val folders: List<String>,
     val extensions: Set<String>,
+    val accentIndex: Int = 3,
     val retroArchCore: String? = null,
     val standalonePackages: List<String> = emptyList(),
 )
@@ -21,29 +26,43 @@ data class RetroGame(
     val systemId: String,
     val uri: Uri,
     val fileName: String,
-)
+) {
+    val key: String get() = "$systemId::$fileName"
+}
 
 data class InstalledApp(
     val label: String,
     val packageName: String,
+    val icon: Bitmap? = null,
 )
 
+/**
+ * Full system roster tailored for the Anbernic RG477M (Dimensity 8300, 1280x960 4:3 @ 120 Hz).
+ * PS2 uses ARMSX2 (come.nanodata.armsx2 / com.emulator.armsx2) as primary emulator.
+ */
 object RetroSystems {
     val all: List<RetroSystemSpec> = listOf(
-        RetroSystemSpec("GB", "Game Boy", "GB", listOf("GB"), setOf(".gb", ".zip", ".7z"), "gambatte_libretro_android.so"),
-        RetroSystemSpec("GBC", "Game Boy Color", "GBC", listOf("GBC"), setOf(".gbc", ".zip", ".7z"), "gambatte_libretro_android.so"),
-        RetroSystemSpec("GBA", "Game Boy Advance", "GBA", listOf("GBA"), setOf(".gba", ".zip", ".7z"), "mgba_libretro_android.so"),
-        RetroSystemSpec("NES", "NES / Famicom", "NES", listOf("NES", "FC"), setOf(".nes", ".fds", ".zip", ".7z"), "fceumm_libretro_android.so"),
-        RetroSystemSpec("SNES", "Super Nintendo", "SNES", listOf("SNES", "SFC"), setOf(".sfc", ".smc", ".zip", ".7z"), "snes9x_libretro_android.so"),
-        RetroSystemSpec("NDS", "Nintendo DS", "NDS", listOf("NDS"), setOf(".nds", ".zip", ".7z"), null, listOf("com.dsemu.drastic", "me.magma.melonds")),
-        RetroSystemSpec("PSX", "PlayStation", "PSX", listOf("PSX", "PS"), setOf(".chd", ".pbp", ".cue", ".m3u", ".iso"), "pcsx_rearmed_libretro_android.so", listOf("com.github.stenzek.duckstation")),
-        RetroSystemSpec("PSP", "PlayStation Portable", "PSP", listOf("PSP", "ISO"), setOf(".iso", ".cso", ".chd", ".pbp"), null, listOf("org.ppsspp.ppsspp", "org.ppsspp.ppssppgold")),
-        RetroSystemSpec("DC", "Sega Dreamcast", "DC", listOf("DC"), setOf(".chd", ".cdi", ".gdi", ".cue", ".zip"), null, listOf("com.flycast.emulator")),
-        RetroSystemSpec("MD", "Sega Mega Drive", "MD", listOf("MD", "GENESIS"), setOf(".md", ".gen", ".smd", ".bin", ".zip", ".7z"), "genesis_plus_gx_libretro_android.so"),
-        RetroSystemSpec("MS", "Sega Master System", "SMS", listOf("MS", "SMS"), setOf(".sms", ".zip", ".7z"), "genesis_plus_gx_libretro_android.so"),
-        RetroSystemSpec("GG", "Sega Game Gear", "GG", listOf("GG"), setOf(".gg", ".zip", ".7z"), "genesis_plus_gx_libretro_android.so"),
-        RetroSystemSpec("PCE", "PC Engine", "PCE", listOf("PCE"), setOf(".pce", ".chd", ".cue", ".zip"), "mednafen_pce_fast_libretro_android.so"),
-        RetroSystemSpec("ARCADE", "Arcade / Neo Geo", "ARCADE", listOf("ARCADE", "FBNEO", "NEOGEO"), setOf(".zip", ".7z"), "fbneo_libretro_android.so"),
+        RetroSystemSpec("GB", "Game Boy", "GB", listOf("GB"), setOf(".gb", ".zip", ".7z"), 2, "gambatte_libretro_android.so"),
+        RetroSystemSpec("GBC", "Game Boy Color", "GBC", listOf("GBC"), setOf(".gbc", ".zip", ".7z"), 1, "gambatte_libretro_android.so"),
+        RetroSystemSpec("GBA", "Game Boy Advance", "GBA", listOf("GBA"), setOf(".gba", ".zip", ".7z"), 3, "mgba_libretro_android.so"),
+        RetroSystemSpec("NES", "NES / Famicom", "NES", listOf("NES", "FC"), setOf(".nes", ".fds", ".zip", ".7z"), 0, "fceumm_libretro_android.so"),
+        RetroSystemSpec("SNES", "Super Nintendo", "SNES", listOf("SNES", "SFC"), setOf(".sfc", ".smc", ".zip", ".7z"), 3, "snes9x_libretro_android.so"),
+        RetroSystemSpec("N64", "Nintendo 64", "N64", listOf("N64"), setOf(".n64", ".z64", ".v64", ".zip", ".7z"), 2, "mupen64plus_next_gles3_libretro_android.so", listOf("org.mupen64plusae.v3.fzurita.pro", "org.mupen64plusae.v3.fzurita")),
+        RetroSystemSpec("GC", "GameCube", "GC", listOf("GC", "GAMECUBE"), setOf(".iso", ".rvz", ".gcm", ".ciso", ".gcz", ".chd"), 3, null, listOf("org.dolphinemu.dolphinemu")),
+        RetroSystemSpec("WII", "Nintendo Wii", "WII", listOf("WII"), setOf(".iso", ".rvz", ".wbfs", ".ciso", ".gcz"), 3, null, listOf("org.dolphinemu.dolphinemu")),
+        RetroSystemSpec("NDS", "Nintendo DS", "NDS", listOf("NDS"), setOf(".nds", ".zip", ".7z"), 1, null, listOf("com.dsemu.drastic", "me.magma.melonds")),
+        RetroSystemSpec("3DS", "Nintendo 3DS", "3DS", listOf("3DS", "N3DS"), setOf(".3ds", ".cci", ".cxi", ".cia", ".zip"), 0, null, listOf("org.azahar_emu.azahar", "io.github.lime3ds.android", "org.citra.citra_emu")),
+        RetroSystemSpec("PSX", "PlayStation", "PSX", listOf("PSX", "PS"), setOf(".chd", ".pbp", ".cue", ".m3u", ".iso"), 3, "pcsx_rearmed_libretro_android.so", listOf("com.github.stenzek.duckstation")),
+        RetroSystemSpec("PS2", "PlayStation 2 (ARMSX2)", "PS2", listOf("PS2"), setOf(".iso", ".chd", ".cso", ".gz", ".bin"), 3, null, listOf("come.nanodata.armsx2", "com.emulator.armsx2")),
+        RetroSystemSpec("PSP", "PlayStation Portable", "PSP", listOf("PSP", "ISO"), setOf(".iso", ".cso", ".chd", ".pbp"), 0, null, listOf("org.ppsspp.ppsspp", "org.ppsspp.ppssppgold")),
+        RetroSystemSpec("VITA", "PS Vita", "VITA", listOf("VITA", "PSV"), setOf(".vpk", ".zip"), 3, null, listOf("org.vita3k.emulator")),
+        RetroSystemSpec("DC", "Sega Dreamcast", "DC", listOf("DC", "DREAMCAST"), setOf(".chd", ".cdi", ".gdi", ".cue", ".zip"), 1, null, listOf("com.flycast.emulator")),
+        RetroSystemSpec("SATURN", "Sega Saturn", "SAT", listOf("SATURN", "SS"), setOf(".chd", ".cue", ".iso", ".m3u"), 3, "yabasanshiro_libretro_android.so", listOf("org.devmiyax.yabasanshioro2.pro", "org.devmiyax.yabasanshioro2")),
+        RetroSystemSpec("MD", "Sega Mega Drive", "MD", listOf("MD", "GENESIS"), setOf(".md", ".gen", ".smd", ".bin", ".zip", ".7z"), 0, "genesis_plus_gx_libretro_android.so"),
+        RetroSystemSpec("MS", "Sega Master System", "SMS", listOf("MS", "SMS"), setOf(".sms", ".zip", ".7z"), 2, "genesis_plus_gx_libretro_android.so"),
+        RetroSystemSpec("GG", "Sega Game Gear", "GG", listOf("GG"), setOf(".gg", ".zip", ".7z"), 1, "genesis_plus_gx_libretro_android.so"),
+        RetroSystemSpec("PCE", "PC Engine", "PCE", listOf("PCE", "TG16"), setOf(".pce", ".chd", ".cue", ".zip"), 1, "mednafen_pce_fast_libretro_android.so"),
+        RetroSystemSpec("ARCADE", "Arcade / Neo Geo", "ARCADE", listOf("ARCADE", "FBNEO", "NEOGEO"), setOf(".zip", ".7z"), 0, "fbneo_libretro_android.so"),
     )
 
     val skippedDirs = setOf("imgs", "images", "media", "boxart", "covers", "saves", "states", "bios")
@@ -51,6 +70,17 @@ object RetroSystems {
 }
 
 object AppLauncher {
+    private fun drawableToBitmap(drawable: Drawable, sizePx: Int = 96): Bitmap? = runCatching {
+        if (drawable is BitmapDrawable && drawable.bitmap != null) {
+            return@runCatching Bitmap.createScaledBitmap(drawable.bitmap, sizePx, sizePx, true)
+        }
+        val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        drawable.setBounds(0, 0, canvas.width, canvas.height)
+        drawable.draw(canvas)
+        bmp
+    }.getOrNull()
+
     fun loadInstalledApps(context: Context): List<InstalledApp> {
         val pm = context.packageManager
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -68,6 +98,7 @@ object AppLauncher {
                 InstalledApp(
                     label = it.loadLabel(pm).toString(),
                     packageName = it.activityInfo.packageName,
+                    icon = drawableToBitmap(it.loadIcon(pm)),
                 )
             }
             .distinctBy { it.packageName }
@@ -82,7 +113,7 @@ object AppLauncher {
     }
 
     fun launchGame(context: Context, spec: RetroSystemSpec, game: RetroGame): Boolean {
-        // 1. Prefer standalone emulator if installed
+        // 1. Prefer standalone emulator (e.g. ARMSX2 for PS2, Dolphin for GC/Wii, PPSSPP for PSP)
         for (pkg in spec.standalonePackages) {
             val standalone = context.packageManager.getLaunchIntentForPackage(pkg) ?: continue
             val intent = Intent(Intent.ACTION_VIEW).apply {

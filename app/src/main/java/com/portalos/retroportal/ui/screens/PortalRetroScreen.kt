@@ -1,5 +1,7 @@
 package com.portalos.retroportal.ui.screens
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,7 +19,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -27,6 +35,8 @@ import com.portalos.retroportal.data.RetroGame
 import com.portalos.retroportal.data.RetroSystemSpec
 import com.portalos.retroportal.data.RetroSystems
 import com.portalos.retroportal.ui.theme.PortalThemePalette
+import com.portalos.retroportal.ui.theme.PortalThemes
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -38,31 +48,49 @@ enum class PortalTab(val label: String) {
     SYSTEM("System"),
 }
 
+data class DeviceStatus(
+    val batteryPercent: Int = 100,
+    val charging: Boolean = false,
+    val wifiBars: Int = -1, // -1 = no wifi, 0 = disconnected, 1..4 = signal
+)
+
 @Composable
 fun PortalRetroScreen(
     palette: PortalThemePalette,
+    deviceStatus: DeviceStatus,
     gamesBySystem: Map<String, List<RetroGame>>,
+    favorites: Set<String>,
+    recentKeys: List<String>,
     installedApps: List<InstalledApp>,
     romRootLabel: String?,
     scanning: Boolean,
     statusMessage: String?,
     onPickRomFolder: () -> Unit,
     onRescanRoms: () -> Unit,
+    onToggleFavorite: (RetroGame) -> Unit,
     onLaunchGame: (RetroSystemSpec, RetroGame) -> Unit,
     onLaunchApp: (InstalledApp) -> Unit,
-    onCycleTheme: () -> Unit,
+    onSelectTheme: (PortalThemePalette) -> Unit,
 ) {
     var activeTab by remember { mutableStateOf(PortalTab.GAMES) }
     var selectedSystem by remember { mutableStateOf<RetroSystemSpec?>(null) }
+    var showingThemes by remember { mutableStateOf(false) }
 
-    val clockText = remember {
-        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+    var clockText by remember { mutableStateOf(currentClock()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            clockText = currentClock()
+            delay(15_000L)
+        }
     }
 
-    Column(
+    val fontFamily = if (palette.pixel) FontFamily.Monospace else FontFamily.SansSerif
+    val radius = palette.radiusDp.dp
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(palette.background)
+            .background(Brush.verticalGradient(listOf(palette.bgTop, palette.bgBottom)))
             .onPreviewKeyEvent { ev ->
                 if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (ev.key) {
@@ -70,228 +98,498 @@ fun PortalRetroScreen(
                         val tabs = PortalTab.entries
                         activeTab = tabs[(activeTab.ordinal + tabs.size - 1) % tabs.size]
                         selectedSystem = null
+                        showingThemes = false
                         true
                     }
                     Key.ButtonR1 -> {
                         val tabs = PortalTab.entries
                         activeTab = tabs[(activeTab.ordinal + 1) % tabs.size]
                         selectedSystem = null
+                        showingThemes = false
                         true
                     }
                     Key.Back, Key.ButtonB -> {
-                        if (selectedSystem != null) {
-                            selectedSystem = null
-                            true
-                        } else {
-                            false
+                        when {
+                            showingThemes -> { showingThemes = false; true }
+                            selectedSystem != null -> { selectedSystem = null; true }
+                            else -> false
                         }
                     }
                     else -> false
                 }
             }
     ) {
-        // Header
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "RETROPORTAL",
-                color = palette.text,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 2.sp,
-            )
-            Spacer(Modifier.weight(1f))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PortalTab.entries.forEach { tab ->
-                    val selected = tab == activeTab
+        // Subtle CRT scanlines matching PortalRetro brick_theme.cpp
+        if (palette.scanlines > 0f) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val lineColor = Color.Black.copy(alpha = palette.scanlines)
+                var y = 1f
+                while (y < size.height) {
+                    drawRect(lineColor, topLeft = Offset(0f, y), size = Size(size.width, 1.5f))
+                    y += 5f
+                }
+            }
+        }
+
+        Column(modifier = Modifier.fillMaxSize()) {
+            // PortalRetro header (4:3 1280x960 tuned)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "PORTAL RETRO",
+                    color = palette.text,
+                    fontFamily = fontFamily,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.5.sp,
+                )
+                Spacer(Modifier.weight(1f))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PortalTab.entries.forEach { tab ->
+                        val selected = tab == activeTab
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(radius))
+                                .background(if (selected) palette.surfaceSelected else palette.surface)
+                                .border(
+                                    width = if (selected) 2.dp else 1.dp,
+                                    color = if (selected) palette.accents[3] else palette.dim.copy(alpha = 0.25f),
+                                    shape = RoundedCornerShape(radius),
+                                )
+                                .clickable {
+                                    activeTab = tab
+                                    selectedSystem = null
+                                    showingThemes = false
+                                }
+                                .padding(horizontal = 14.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = tab.label,
+                                color = if (selected) palette.text else palette.sub,
+                                fontFamily = fontFamily,
+                                fontSize = 13.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                StatusIndicators(palette, deviceStatus, clockText, fontFamily)
+            }
+
+            // 4-color PortalRetro accent stripe
+            Column(modifier = Modifier.fillMaxWidth()) {
+                palette.accents.forEach { color ->
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (selected) palette.surfaceSelected else palette.surface)
-                            .border(
-                                width = if (selected) 2.dp else 1.dp,
-                                color = if (selected) palette.accents[3] else palette.dim.copy(alpha = 0.25f),
-                                shape = RoundedCornerShape(8.dp),
-                            )
-                            .clickable {
-                                activeTab = tab
-                                selectedSystem = null
-                            }
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
-                    ) {
-                        Text(
-                            text = tab.label,
-                            color = if (selected) palette.text else palette.dim,
-                            fontSize = 14.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            .fillMaxWidth()
+                            .height(2.dp)
+                            .background(color.copy(alpha = 0.85f))
+                    )
+                }
+            }
+
+            // Main content area
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 16.dp)
+            ) {
+                when (activeTab) {
+                    PortalTab.RECENT -> RecentTab(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        gamesBySystem = gamesBySystem,
+                        favorites = favorites,
+                        recentKeys = recentKeys,
+                        onLaunchGame = onLaunchGame,
+                    )
+
+                    PortalTab.GAMES -> GamesTab(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        gamesBySystem = gamesBySystem,
+                        favorites = favorites,
+                        selectedSystem = selectedSystem,
+                        onSelectSystem = { selectedSystem = it },
+                        onToggleFavorite = onToggleFavorite,
+                        onLaunchGame = onLaunchGame,
+                    )
+
+                    PortalTab.APPS -> AppsTab(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        installedApps = installedApps,
+                        onLaunchApp = onLaunchApp,
+                    )
+
+                    PortalTab.SYSTEM -> SystemTab(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        showingThemes = showingThemes,
+                        romRootLabel = romRootLabel,
+                        scanning = scanning,
+                        totalGames = gamesBySystem.values.sumOf { it.size },
+                        onToggleThemes = { showingThemes = !showingThemes },
+                        onSelectTheme = onSelectTheme,
+                        onPickRomFolder = onPickRomFolder,
+                        onRescanRoms = onRescanRoms,
+                    )
+                }
+            }
+
+            // Bottom button-hint bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(palette.surface.copy(alpha = 0.92f))
+                    .padding(horizontal = 24.dp, vertical = 9.dp),
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("L1/R1: Tab", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp)
+                Text("A: Launch", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp)
+                if (activeTab == PortalTab.GAMES && selectedSystem != null) {
+                    Text("X: Favorite", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp)
+                }
+                Text("B: Back", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp)
+                Spacer(Modifier.weight(1f))
+                if (!statusMessage.isNullOrBlank()) {
+                    Text(
+                        statusMessage,
+                        color = palette.accents[2],
+                        fontFamily = fontFamily,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusIndicators(
+    palette: PortalThemePalette,
+    status: DeviceStatus,
+    clockText: String,
+    fontFamily: FontFamily,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(clockText, color = palette.text, fontFamily = fontFamily, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+        if (status.wifiBars >= 0) {
+            Canvas(modifier = Modifier.size(width = 22.dp, height = 16.dp)) {
+                val bw = 3.5.dp.toPx()
+                val gap = 2.dp.toPx()
+                for (i in 0 until 4) {
+                    val h = (4f + i * 3.5f).dp.toPx()
+                    val on = i < status.wifiBars
+                    drawRect(
+                        color = if (on) palette.text else palette.dim.copy(alpha = 0.4f),
+                        topLeft = Offset(i * (bw + gap), size.height - h),
+                        size = Size(bw, h),
+                    )
+                }
+                if (status.wifiBars == 0) {
+                    drawLine(palette.accents[0], Offset(2f, 2f), Offset(size.width - 2f, size.height - 2f), strokeWidth = 2.dp.toPx())
+                    drawLine(palette.accents[0], Offset(size.width - 2f, 2f), Offset(2f, size.height - 2f), strokeWidth = 2.dp.toPx())
+                }
+            }
+        }
+        val good = Color(0xFF66D980)
+        val batColor = when {
+            status.batteryPercent <= 20 -> palette.accents[0]
+            status.charging -> good
+            else -> palette.text
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Box(
+                modifier = Modifier
+                    .size(width = 28.dp, height = 13.dp)
+                    .border(1.5.dp, palette.text, RoundedCornerShape(if (palette.pixel) 0.dp else 2.dp))
+                    .padding(2.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth((status.batteryPercent.coerceIn(0, 100)) / 100f)
+                        .background(batColor)
+                )
+            }
+            Text(
+                "${status.batteryPercent}%",
+                color = if (status.charging) good else palette.text,
+                fontFamily = fontFamily,
+                fontSize = 13.sp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun RecentTab(
+    palette: PortalThemePalette,
+    fontFamily: FontFamily,
+    gamesBySystem: Map<String, List<RetroGame>>,
+    favorites: Set<String>,
+    recentKeys: List<String>,
+    onLaunchGame: (RetroSystemSpec, RetroGame) -> Unit,
+) {
+    val index = remember(gamesBySystem) {
+        gamesBySystem.entries.flatMap { (sysId, list) ->
+            val spec = RetroSystems.all.first { it.id == sysId }
+            list.map { it.key to (spec to it) }
+        }.toMap()
+    }
+    val ordered = remember(index, favorites, recentKeys) {
+        val list = mutableListOf<Pair<RetroSystemSpec, RetroGame>>()
+        recentKeys.forEach { k -> index[k]?.let { list.add(it) } }
+        favorites.forEach { k -> index[k]?.let { pair -> if (list.none { it.second.key == k }) list.add(pair) } }
+        if (list.isEmpty()) index.values.take(12).toList() else list
+    }
+
+    if (ordered.isEmpty()) {
+        EmptyHint(palette, fontFamily, "Select a ROM folder in System tab to populate your library.")
+    } else {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(4),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(ordered) { (spec, game) ->
+                val isFav = game.key in favorites
+                RetroCard(
+                    palette = palette,
+                    fontFamily = fontFamily,
+                    accent = palette.accents[spec.accentIndex % palette.accents.size],
+                    title = if (isFav) "★ ${game.title}" else game.title,
+                    subtitle = spec.name,
+                    onClick = { onLaunchGame(spec, game) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GamesTab(
+    palette: PortalThemePalette,
+    fontFamily: FontFamily,
+    gamesBySystem: Map<String, List<RetroGame>>,
+    favorites: Set<String>,
+    selectedSystem: RetroSystemSpec?,
+    onSelectSystem: (RetroSystemSpec) -> Unit,
+    onToggleFavorite: (RetroGame) -> Unit,
+    onLaunchGame: (RetroSystemSpec, RetroGame) -> Unit,
+) {
+    if (selectedSystem == null) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(4),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(RetroSystems.all) { spec ->
+                val count = gamesBySystem[spec.id]?.size ?: 0
+                RetroCard(
+                    palette = palette,
+                    fontFamily = fontFamily,
+                    accent = palette.accents[spec.accentIndex % palette.accents.size],
+                    title = spec.shortName,
+                    subtitle = "${spec.name} • $count",
+                    onClick = { onSelectSystem(spec) },
+                )
+            }
+        }
+    } else {
+        val list = gamesBySystem[selectedSystem.id].orEmpty()
+        Column(modifier = Modifier.fillMaxSize()) {
+            Text(
+                text = "${selectedSystem.name} (${list.size})",
+                color = palette.text,
+                fontFamily = fontFamily,
+                fontSize = 19.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(bottom = 12.dp),
+            )
+            if (list.isEmpty()) {
+                EmptyHint(
+                    palette,
+                    fontFamily,
+                    "No ROMs found in ${selectedSystem.folders.joinToString(" / ")} (including sub-folders).",
+                )
+            } else {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(list) { game ->
+                        val isFav = game.key in favorites
+                        RetroListRow(
+                            palette = palette,
+                            fontFamily = fontFamily,
+                            title = if (isFav) "★ ${game.title}" else game.title,
+                            subtitle = game.fileName,
+                            onKeyEvent = { ev ->
+                                if (ev.type == KeyEventType.KeyDown && ev.key == Key.ButtonX) {
+                                    onToggleFavorite(game)
+                                    true
+                                } else false
+                            },
+                            onClick = { onLaunchGame(selectedSystem, game) },
                         )
                     }
                 }
             }
-            Spacer(Modifier.weight(1f))
-            Text(text = clockText, color = palette.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
         }
+    }
+}
 
-        // Classic 4-color PortalRetro accent stripe
-        Column(modifier = Modifier.fillMaxWidth()) {
-            palette.accents.forEach { color ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(2.dp)
-                        .background(color.copy(alpha = 0.85f))
+@Composable
+private fun AppsTab(
+    palette: PortalThemePalette,
+    fontFamily: FontFamily,
+    installedApps: List<InstalledApp>,
+    onLaunchApp: (InstalledApp) -> Unit,
+) {
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(4),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        items(installedApps, key = { it.packageName }) { app ->
+            var focused by remember { mutableStateOf(false) }
+            val shape = RoundedCornerShape(palette.radiusDp.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(80.dp)
+                    .clip(shape)
+                    .background(if (focused) palette.surfaceSelected else palette.surface)
+                    .border(
+                        width = if (focused) 2.5.dp else 1.dp,
+                        color = if (focused) palette.accents[3] else palette.dim.copy(alpha = 0.2f),
+                        shape = shape,
+                    )
+                    .onFocusChanged { focused = it.isFocused }
+                    .focusable()
+                    .clickable { onLaunchApp(app) }
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (app.icon != null) {
+                    Image(
+                        bitmap = app.icon.asImageBitmap(),
+                        contentDescription = app.label,
+                        modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)),
+                    )
+                }
+                Text(
+                    app.label,
+                    color = palette.text,
+                    fontFamily = fontFamily,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
+    }
+}
 
-        // Content
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 18.dp)
-        ) {
-            when (activeTab) {
-                PortalTab.RECENT -> {
-                    val allGames = remember(gamesBySystem) {
-                        gamesBySystem.entries.flatMap { (sysId, list) ->
-                            val spec = RetroSystems.all.first { it.id == sysId }
-                            list.take(4).map { spec to it }
-                        }
-                    }
-                    if (allGames.isEmpty()) {
-                        EmptyHint(palette, "Select a ROM folder in System tab to populate your library.")
-                    } else {
-                        LazyVerticalGrid(
-                            columns = GridCells.Adaptive(minSize = 180.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            items(allGames) { (spec, game) ->
-                                RetroCard(
-                                    palette = palette,
-                                    title = game.title,
-                                    subtitle = spec.name,
-                                    onClick = { onLaunchGame(spec, game) },
-                                )
-                            }
-                        }
-                    }
-                }
-
-                PortalTab.GAMES -> {
-                    val sys = selectedSystem
-                    if (sys == null) {
-                        LazyVerticalGrid(
-                            columns = GridCells.Adaptive(minSize = 175.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            items(RetroSystems.all) { spec ->
-                                val count = gamesBySystem[spec.id]?.size ?: 0
-                                RetroCard(
-                                    palette = palette,
-                                    title = spec.shortName,
-                                    subtitle = "${spec.name} • $count",
-                                    onClick = { selectedSystem = spec },
-                                )
-                            }
-                        }
-                    } else {
-                        val list = gamesBySystem[sys.id].orEmpty()
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            Text(
-                                text = "${sys.name} (${list.size})",
-                                color = palette.text,
-                                fontSize = 18.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(bottom = 12.dp),
+@Composable
+private fun SystemTab(
+    palette: PortalThemePalette,
+    fontFamily: FontFamily,
+    showingThemes: Boolean,
+    romRootLabel: String?,
+    scanning: Boolean,
+    totalGames: Int,
+    onToggleThemes: () -> Unit,
+    onSelectTheme: (PortalThemePalette) -> Unit,
+    onPickRomFolder: () -> Unit,
+    onRescanRoms: () -> Unit,
+) {
+    if (showingThemes) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Text(
+                "PortalRetro Themes (15)",
+                color = palette.text,
+                fontFamily = fontFamily,
+                fontSize = 19.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(bottom = 12.dp),
+            )
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(3),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(PortalThemes.all) { th ->
+                    val active = th.id == palette.id
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(th.radiusDp.dp))
+                            .background(Brush.verticalGradient(listOf(th.bgTop, th.bgBottom)))
+                            .border(
+                                width = if (active) 3.dp else 1.dp,
+                                color = if (active) th.accents[3] else th.dim.copy(alpha = 0.4f),
+                                shape = RoundedCornerShape(th.radiusDp.dp),
                             )
-                            if (list.isEmpty()) {
-                                EmptyHint(palette, "No ROMs found in ${sys.folders.joinToString(" / ")} (including sub-folders).")
-                            } else {
-                                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    items(list) { game ->
-                                        RetroListRow(
-                                            palette = palette,
-                                            title = game.title,
-                                            subtitle = game.fileName,
-                                            onClick = { onLaunchGame(sys, game) },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                PortalTab.APPS -> {
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 190.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                            .focusable()
+                            .clickable { onSelectTheme(th) }
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        items(installedApps) { app ->
-                            RetroCard(
-                                palette = palette,
-                                title = app.label,
-                                subtitle = app.packageName,
-                                onClick = { onLaunchApp(app) },
-                            )
-                        }
-                    }
-                }
-
-                PortalTab.SYSTEM -> {
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        item {
-                            RetroListRow(
-                                palette = palette,
-                                title = "ROMs Folder",
-                                subtitle = romRootLabel ?: "Not selected — tap/press A to choose your SD card Roms folder",
-                                onClick = onPickRomFolder,
-                            )
-                        }
-                        item {
-                            RetroListRow(
-                                palette = palette,
-                                title = if (scanning) "Scanning ROMs..." else "Rescan ROMs (recursive, 3 levels)",
-                                subtitle = "Total games found: ${gamesBySystem.values.sumOf { it.size }}",
-                                onClick = onRescanRoms,
-                            )
-                        }
-                        item {
-                            RetroListRow(
-                                palette = palette,
-                                title = "Theme: ${palette.name}",
-                                subtitle = "Tap or press A to cycle PortalRetro themes",
-                                onClick = onCycleTheme,
-                            )
+                        Text(
+                            if (active) "✓ ${th.nameEn}" else th.nameEn,
+                            color = th.text,
+                            fontFamily = if (th.pixel) FontFamily.Monospace else FontFamily.SansSerif,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            th.accents.forEach { a ->
+                                Box(modifier = Modifier.size(width = 26.dp, height = 8.dp).background(a))
+                            }
                         }
                     }
                 }
             }
         }
-
-        // Bottom button-hint bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(palette.surface)
-                .padding(horizontal = 24.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("L1 / R1: Tab", color = palette.dim, fontSize = 13.sp)
-            Text("A: Open / Launch", color = palette.dim, fontSize = 13.sp)
-            Text("B: Back", color = palette.dim, fontSize = 13.sp)
-            Spacer(Modifier.weight(1f))
-            if (!statusMessage.isNullOrBlank()) {
-                Text(statusMessage, color = palette.accents[2], fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    } else {
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item {
+                RetroListRow(
+                    palette = palette,
+                    fontFamily = fontFamily,
+                    title = "ROMs Folder",
+                    subtitle = romRootLabel ?: "Not selected — tap/press A to choose your SD card Roms folder",
+                    onClick = onPickRomFolder,
+                )
+            }
+            item {
+                RetroListRow(
+                    palette = palette,
+                    fontFamily = fontFamily,
+                    title = if (scanning) "Scanning ROMs..." else "Rescan ROMs (recursive, 3 levels)",
+                    subtitle = "Total games found: $totalGames • PS2 uses ARMSX2",
+                    onClick = onRescanRoms,
+                )
+            }
+            item {
+                RetroListRow(
+                    palette = palette,
+                    fontFamily = fontFamily,
+                    title = "Theme: ${palette.nameEn}",
+                    subtitle = "Choose from all 15 original PortalRetro themes",
+                    onClick = onToggleThemes,
+                )
             }
         }
     }
@@ -300,65 +598,93 @@ fun PortalRetroScreen(
 @Composable
 private fun RetroCard(
     palette: PortalThemePalette,
+    fontFamily: FontFamily,
+    accent: Color,
     title: String,
     subtitle: String,
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(palette.radiusDp.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(104.dp)
-            .clip(RoundedCornerShape(12.dp))
+            .height(98.dp)
+            .clip(shape)
             .background(if (focused) palette.surfaceSelected else palette.surface)
             .border(
                 width = if (focused) 2.5.dp else 1.dp,
-                color = if (focused) palette.accents[3] else palette.dim.copy(alpha = 0.2f),
-                shape = RoundedCornerShape(12.dp),
+                color = if (focused) accent else palette.dim.copy(alpha = 0.2f),
+                shape = shape,
             )
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .clickable(onClick = onClick)
-            .padding(14.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(title, color = palette.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(subtitle, color = palette.dim, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Box(modifier = Modifier.fillMaxWidth().height(4.dp).background(accent.copy(alpha = if (focused) 1f else 0.7f)))
+        Column(
+            modifier = Modifier.fillMaxSize().padding(12.dp),
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                title,
+                color = palette.text,
+                fontFamily = fontFamily,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                subtitle,
+                color = palette.sub,
+                fontFamily = fontFamily,
+                fontSize = 11.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
 @Composable
 private fun RetroListRow(
     palette: PortalThemePalette,
+    fontFamily: FontFamily,
     title: String,
     subtitle: String,
+    onKeyEvent: ((KeyEvent) -> Boolean)? = null,
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(palette.radiusDp.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(shape)
             .background(if (focused) palette.surfaceSelected else palette.surface)
             .border(
                 width = if (focused) 2.dp else 1.dp,
                 color = if (focused) palette.accents[3] else palette.dim.copy(alpha = 0.18f),
-                shape = RoundedCornerShape(10.dp),
+                shape = shape,
             )
             .onFocusChanged { focused = it.isFocused }
+            .let { mod -> if (onKeyEvent != null) mod.onPreviewKeyEvent(onKeyEvent) else mod }
             .focusable()
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
-        Text(title, color = palette.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, color = palette.text, fontFamily = fontFamily, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(2.dp))
-        Text(subtitle, color = palette.dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(subtitle, color = palette.sub, fontFamily = fontFamily, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable
-private fun EmptyHint(palette: PortalThemePalette, text: String) {
+private fun EmptyHint(palette: PortalThemePalette, fontFamily: FontFamily, text: String) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(text, color = palette.dim, fontSize = 15.sp)
+        Text(text, color = palette.dim, fontFamily = fontFamily, fontSize = 15.sp)
     }
 }
+
+private fun currentClock(): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
