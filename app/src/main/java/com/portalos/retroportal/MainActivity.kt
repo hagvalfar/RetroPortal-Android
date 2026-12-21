@@ -67,6 +67,7 @@ class MainActivity : ComponentActivity() {
     private var scanning = mutableStateOf(false)
     private var statusMessage = mutableStateOf<String?>(null)
     private var activeTheme = mutableStateOf(PortalThemes.all.first())
+    private var gameGridView = mutableStateOf(true)
     private var bgmEnabled = mutableStateOf(true)
     private var bgmStyle = mutableStateOf(BgmStyle.ZEN)
     private var bgmVolume = mutableIntStateOf(5)
@@ -110,6 +111,7 @@ class MainActivity : ComponentActivity() {
         bgmPlayer.volumeLevel = bgmVolume.intValue
 
         activeTheme.value = PortalThemes.byId(prefs.getString("theme_id", "portal"))
+        gameGridView.value = prefs.getBoolean("game_grid_view", true)
         activeIconPackPkg.value = prefs.getString("icon_pack_pkg", null)?.takeIf { it.isNotBlank() }
         favorites.value = prefs.getStringSet("favorites", emptySet())?.toSet() ?: emptySet()
         hiddenSystems.value = prefs.getStringSet("hidden_systems", emptySet())?.toSet() ?: emptySet()
@@ -158,6 +160,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             PortalRetroScreen(
                 palette = activeTheme.value,
+                gameGridView = gameGridView.value,
                 deviceStatus = deviceStatus.value,
                 gamesBySystem = gamesBySystem.value,
                 coverPaths = coverPaths.value,
@@ -240,6 +243,12 @@ class MainActivity : ComponentActivity() {
                     activeTheme.value = theme
                     prefs.edit().putString("theme_id", theme.id).apply()
                     statusMessage.value = "Theme: ${theme.nameEn}"
+                },
+                onToggleGameView = {
+                    val next = !gameGridView.value
+                    gameGridView.value = next
+                    prefs.edit().putBoolean("game_grid_view", next).apply()
+                    statusMessage.value = "Game view: ${if (next) "Tiles" else "List"}"
                 },
                 onSelectIconPack = { pkg ->
                     activeIconPackPkg.value = pkg

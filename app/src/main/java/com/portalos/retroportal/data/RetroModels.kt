@@ -28,7 +28,7 @@ data class RetroGame(
     val uri: Uri,
     val fileName: String,
 ) {
-    val key: String get() = "$systemId::$fileName"
+    val key: String get() = "$systemId::$uri"
 }
 
 data class InstalledApp(

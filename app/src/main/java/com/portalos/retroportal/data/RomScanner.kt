@@ -21,6 +21,7 @@ object RomScanner {
     )
 
     // Unique extensions that can safely be identified without a matching system folder name.
+    // Note: ".md" is intentionally excluded here because Markdown docs (README.md, etc.) use it too!
     private val uniqueExtToSystem: Map<String, String> = mapOf(
         ".gb" to "GB",
         ".gbc" to "GBC",
@@ -42,12 +43,16 @@ object RomScanner {
         ".vpk" to "VITA",
         ".cdi" to "DC",
         ".gdi" to "DC",
-        ".md" to "MD",
         ".gen" to "MD",
         ".smd" to "MD",
         ".sms" to "MS",
         ".gg" to "GG",
         ".pce" to "PCE",
+    )
+
+    private val ignoredDocNames = setOf(
+        "readme.md", "changelog.md", "license.md", "contributing.md", "todo.md",
+        "security.md", "notice.md", "history.md", "notes.md", "agents.md", "claude.md",
     )
 
     private val folderToSystem: Map<String, RetroSystemSpec> = buildMap {
@@ -190,6 +195,7 @@ object RomScanner {
                 val dot = name.lastIndexOf('.')
                 val ext = if (dot >= 0) name.substring(dot).lowercase() else ""
                 if (ext.isEmpty()) continue
+                if (ext == ".md" && lowName in ignoredDocNames) continue
 
                 val specId = when {
                     activeSpec != null && ext in activeSpec.extensions -> activeSpec.id

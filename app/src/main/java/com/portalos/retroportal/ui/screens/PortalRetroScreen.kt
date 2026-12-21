@@ -14,7 +14,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -83,6 +85,7 @@ data class DeviceStatus(
 @Composable
 fun PortalRetroScreen(
     palette: PortalThemePalette,
+    gameGridView: Boolean,
     deviceStatus: DeviceStatus,
     gamesBySystem: Map<String, List<RetroGame>>,
     coverPaths: Map<String, String>,
@@ -119,6 +122,7 @@ fun PortalRetroScreen(
     onLaunchGame: (RetroSystemSpec, RetroGame) -> Unit,
     onLaunchApp: (InstalledApp) -> Unit,
     onSelectTheme: (PortalThemePalette) -> Unit,
+    onToggleGameView: () -> Unit,
     onSelectIconPack: (String?) -> Unit,
     onCycleEmulator: (RetroSystemSpec) -> Unit,
     onToggleBgm: () -> Unit,
@@ -271,6 +275,8 @@ fun PortalRetroScreen(
                     PortalTab.GAMES -> GamesTab(
                         palette = palette,
                         fontFamily = fontFamily,
+                        gameGridView = gameGridView,
+                        onToggleGameView = onToggleGameView,
                         gamesBySystem = gamesBySystem,
                         coverPaths = coverPaths,
                         favorites = favorites,
@@ -315,6 +321,8 @@ fun PortalRetroScreen(
                         coverCount = coverPaths.size,
                         totalGames = gamesBySystem.values.sumOf { it.size },
                         totalSystems = gamesBySystem.size,
+                        gameGridView = gameGridView,
+                        onToggleGameView = onToggleGameView,
                         hiddenSystems = hiddenSystems,
                         autoHideEmpty = autoHideEmpty,
                         onToggleAutoHideEmpty = onToggleAutoHideEmpty,
@@ -473,6 +481,8 @@ private fun RecentTab(
 private fun GamesTab(
     palette: PortalThemePalette,
     fontFamily: FontFamily,
+    gameGridView: Boolean,
+    onToggleGameView: () -> Unit,
     gamesBySystem: Map<String, List<RetroGame>>,
     coverPaths: Map<String, String>,
     favorites: Set<String>,
@@ -602,6 +612,16 @@ private fun GamesTab(
                 ) {
                     Text("Sort: ${sortMode.label}", color = palette.text, fontFamily = fontFamily, fontSize = 12.sp)
                 }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(palette.radiusDp.dp))
+                        .background(palette.surface)
+                        .border(1.dp, palette.dim.copy(alpha = 0.5f), RoundedCornerShape(palette.radiusDp.dp))
+                        .clickable(onClick = onToggleGameView)
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    Text(if (gameGridView) "View: Tiles" else "View: List", color = palette.text, fontFamily = fontFamily, fontSize = 12.sp)
+                }
             }
 
             if (filtered.isEmpty()) {
@@ -610,9 +630,34 @@ private fun GamesTab(
                     fontFamily,
                     "No ROMs found in ${selectedSystem.folders.joinToString(" / ")} (including sub-folders).",
                 )
+            } else if (gameGridView) {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(4),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    itemsIndexed(filtered, key = { idx, g -> "${g.key}#$idx" }) { _, game ->
+                        val isFav = game.key in favorites
+                        GameTileCard(
+                            palette = palette,
+                            fontFamily = fontFamily,
+                            accent = palette.accents[selectedSystem.accentIndex % palette.accents.size],
+                            title = if (isFav) "★ ${game.title}" else game.title,
+                            shortSys = selectedSystem.shortName,
+                            coverPath = coverPaths[game.key],
+                            onKeyEvent = { ev ->
+                                if (ev.type == KeyEventType.KeyDown && ev.key == Key.ButtonX) {
+                                    onToggleFavorite(game)
+                                    true
+                                } else false
+                            },
+                            onClick = { onLaunchGame(selectedSystem, game) },
+                        )
+                    }
+                }
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(filtered, key = { it.key }) { game ->
+                    itemsIndexed(filtered, key = { idx, g -> "${g.key}#$idx" }) { _, game ->
                         val isFav = game.key in favorites
                         RetroListRow(
                             palette = palette,
@@ -713,6 +758,8 @@ private fun SystemTab(
     coverCount: Int,
     totalGames: Int,
     totalSystems: Int,
+    gameGridView: Boolean,
+    onToggleGameView: () -> Unit,
     hiddenSystems: Set<String>,
     autoHideEmpty: Boolean,
     onToggleAutoHideEmpty: () -> Unit,
@@ -882,38 +929,47 @@ private fun SystemTab(
                 }
             }
 
-            SystemSection.THEMES -> LazyVerticalGrid(
-                columns = GridCells.Fixed(3),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                items(PortalThemes.all) { th ->
-                    val active = th.id == palette.id
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(th.radiusDp.dp))
-                            .background(Brush.verticalGradient(listOf(th.bgTop, th.bgBottom)))
-                            .border(
-                                width = if (active) 3.dp else 1.dp,
-                                color = if (active) th.accents[3] else th.dim.copy(alpha = 0.4f),
-                                shape = RoundedCornerShape(th.radiusDp.dp),
+            SystemSection.THEMES -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                RetroListRow(
+                    palette = palette,
+                    fontFamily = fontFamily,
+                    title = "Game List Layout: ${if (gameGridView) "Tiles (Cover Grid)" else "List"}",
+                    subtitle = "Tap / press A to switch between big cover tiles and classic list view",
+                    onClick = onToggleGameView,
+                )
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(3),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(PortalThemes.all) { th ->
+                        val active = th.id == palette.id
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(th.radiusDp.dp))
+                                .background(Brush.verticalGradient(listOf(th.bgTop, th.bgBottom)))
+                                .border(
+                                    width = if (active) 3.dp else 1.dp,
+                                    color = if (active) th.accents[3] else th.dim.copy(alpha = 0.4f),
+                                    shape = RoundedCornerShape(th.radiusDp.dp),
+                                )
+                                .focusable()
+                                .clickable { onSelectTheme(th) }
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                if (active) "✓ ${th.nameEn}" else th.nameEn,
+                                color = th.text,
+                                fontFamily = if (th.pixel) PixelFontFamily else FontFamily.SansSerif,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
                             )
-                            .focusable()
-                            .clickable { onSelectTheme(th) }
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            if (active) "✓ ${th.nameEn}" else th.nameEn,
-                            color = th.text,
-                            fontFamily = if (th.pixel) PixelFontFamily else FontFamily.SansSerif,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            th.accents.forEach { a ->
-                                Box(modifier = Modifier.size(width = 26.dp, height = 8.dp).background(a))
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                th.accents.forEach { a ->
+                                    Box(modifier = Modifier.size(width = 26.dp, height = 8.dp).background(a))
+                                }
                             }
                         }
                     }
@@ -985,6 +1041,85 @@ private fun SystemTab(
                     RetroListRow(palette, fontFamily, "PS2 Default Emulator", "ARMSX2 (come.nanodata.armsx2 / com.emulator.armsx2)", onClick = {})
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun GameTileCard(
+    palette: PortalThemePalette,
+    fontFamily: FontFamily,
+    accent: Color,
+    title: String,
+    shortSys: String,
+    coverPath: String? = null,
+    onKeyEvent: ((KeyEvent) -> Boolean)? = null,
+    onClick: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(palette.radiusDp.dp)
+    val coverBitmap by produceState<Bitmap?>(initialValue = null, key1 = coverPath) {
+        value = if (coverPath != null) {
+            withContext(Dispatchers.IO) {
+                runCatching { BitmapFactory.decodeFile(coverPath) }.getOrNull()
+            }
+        } else null
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(if (focused) palette.surfaceSelected else palette.surface)
+            .border(
+                width = if (focused) 3.dp else 1.dp,
+                color = if (focused) accent else palette.dim.copy(alpha = 0.22f),
+                shape = shape,
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .let { mod -> if (onKeyEvent != null) mod.onPreviewKeyEvent(onKeyEvent) else mod }
+            .focusable()
+            .clickable(onClick = onClick)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .background(palette.bgTop),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (coverBitmap != null) {
+                Image(
+                    bitmap = coverBitmap!!.asImageBitmap(),
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Text(
+                    shortSys,
+                    color = accent.copy(alpha = 0.65f),
+                    fontFamily = fontFamily,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(if (focused) palette.surfaceSelected else palette.surface)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                title,
+                color = palette.text,
+                fontFamily = fontFamily,
+                fontSize = 12.sp,
+                fontWeight = if (focused) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
