@@ -9,7 +9,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -43,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import com.portalos.retroportal.data.BgmStyle
 import com.portalos.retroportal.data.IconPackInfo
 import com.portalos.retroportal.data.InstalledApp
+import com.portalos.retroportal.data.RaUserSummary
 import com.portalos.retroportal.data.RetroGame
 import com.portalos.retroportal.data.RetroSystemSpec
 import com.portalos.retroportal.data.RetroSystems
@@ -65,6 +68,8 @@ enum class PortalTab(val label: String) {
 
 enum class SystemSection(val title: String, val subtitle: String, val accentIdx: Int) {
     LIBRARY("Library & Storage", "Device-wide scan, ROM folder, cache", 3),
+    COLLECTIONS("Collections", "Custom game lists (Must Play, Co-Op...)", 1),
+    ACHIEVEMENTS("RetroAchievements", "Connect account, points & rank", 0),
     MEDIA("Covers & Audio", "Boxart scraper, BGM styles, launch sound", 2),
     THEMES("Themes", "17 PortalRetro & iiSU themes", 1),
     ICONS("Custom Icon Packs", "Apply Play Store launcher icon packs", 0),
@@ -98,6 +103,16 @@ fun PortalRetroScreen(
     recentKeys: List<String>,
     playCounts: Map<String, Int>,
     hapticsEnabled: Boolean,
+    collections: Map<String, Set<String>>,
+    raUsername: String,
+    raApiKey: String,
+    raSummary: RaUserSummary?,
+    raStatus: String?,
+    onSaveRaCredentials: (String, String) -> Unit,
+    onRefreshRa: () -> Unit,
+    onCreateCollection: (String) -> Unit,
+    onDeleteCollection: (String) -> Unit,
+    onToggleGameInCollection: (String, RetroGame) -> Unit,
     onToggleHaptics: () -> Unit,
     installedApps: List<InstalledApp>,
     iconPacks: List<IconPackInfo>,
@@ -397,6 +412,15 @@ fun PortalRetroScreen(
                         onToggleLaunchJingle = onToggleLaunchJingle,
                         hapticsEnabled = hapticsEnabled,
                         onToggleHaptics = onToggleHaptics,
+                        collections = collections,
+                        raUsername = raUsername,
+                        raApiKey = raApiKey,
+                        raSummary = raSummary,
+                        raStatus = raStatus,
+                        onSaveRaCredentials = onSaveRaCredentials,
+                        onRefreshRa = onRefreshRa,
+                        onCreateCollection = onCreateCollection,
+                        onDeleteCollection = onDeleteCollection,
                         onPickRomFolder = onPickRomFolder,
                         onToggleDeviceWideScan = onToggleDeviceWideScan,
                         onRescanRoms = onRescanRoms,
@@ -473,6 +497,11 @@ fun PortalRetroScreen(
                 coverPath = coverPaths[game.key],
                 isFavorite = isFav,
                 playCount = plays,
+                collections = collections,
+                onToggleCollection = { colName ->
+                    tick()
+                    onToggleGameInCollection(colName, game)
+                },
                 onLaunch = {
                     tick()
                     detailGame = null
@@ -888,6 +917,15 @@ private fun SystemTab(
     onToggleLaunchJingle: () -> Unit,
     hapticsEnabled: Boolean,
     onToggleHaptics: () -> Unit,
+    collections: Map<String, Set<String>>,
+    raUsername: String,
+    raApiKey: String,
+    raSummary: RaUserSummary?,
+    raStatus: String?,
+    onSaveRaCredentials: (String, String) -> Unit,
+    onRefreshRa: () -> Unit,
+    onCreateCollection: (String) -> Unit,
+    onDeleteCollection: (String) -> Unit,
     onPickRomFolder: () -> Unit,
     onToggleDeviceWideScan: () -> Unit,
     onRescanRoms: () -> Unit,
@@ -902,6 +940,8 @@ private fun SystemTab(
             items(SystemSection.entries) { sec ->
                 val dynamicSub = when (sec) {
                     SystemSection.LIBRARY -> "$totalGames games cached • $storageRootsCount storage(s)"
+                    SystemSection.COLLECTIONS -> "${collections.size} collection(s)"
+                    SystemSection.ACHIEVEMENTS -> raSummary?.let { "${it.totalPoints} pts • #${it.rank}" } ?: "Not connected"
                     SystemSection.MEDIA -> "$coverCount covers • BGM: ${if (bgmEnabled) bgmStyle.label else "Off"}"
                     SystemSection.THEMES -> "Active: ${palette.nameEn}"
                     SystemSection.ICONS -> {
@@ -985,6 +1025,190 @@ private fun SystemTab(
                         subtitle = "Tap / press A to ${if (hidden) "show" else "hide"} in Games tab",
                         onClick = { onToggleHideSystem(spec.id) },
                     )
+                }
+            }
+
+            SystemSection.COLLECTIONS -> {
+                var newName by remember { mutableStateOf("") }
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        OutlinedTextField(
+                            value = newName,
+                            onValueChange = { newName = it },
+                            singleLine = true,
+                            placeholder = { Text("New collection name...", color = palette.dim, fontFamily = fontFamily) },
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = palette.text,
+                                unfocusedTextColor = palette.text,
+                                focusedBorderColor = palette.accents[3],
+                                unfocusedBorderColor = palette.dim.copy(alpha = 0.4f),
+                                focusedContainerColor = palette.surface,
+                                unfocusedContainerColor = palette.surface,
+                            ),
+                            modifier = Modifier.weight(1f),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(palette.radiusDp.dp))
+                                .background(palette.accents[3])
+                                .clickable {
+                                    val trimmed = newName.trim()
+                                    if (trimmed.isNotEmpty()) {
+                                        onCreateCollection(trimmed)
+                                        newName = ""
+                                    }
+                                }
+                                .padding(horizontal = 18.dp, vertical = 14.dp)
+                        ) {
+                            Text("Create", color = palette.onAccent, fontFamily = fontFamily, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (collections.isEmpty()) {
+                            item {
+                                Text("No collections yet. Create one above and assign games from the game detail sheet (Search or Random).", color = palette.dim, fontFamily = fontFamily, fontSize = 13.sp)
+                            }
+                        } else {
+                            items(collections.entries.toList(), key = { "col_${it.key}" }) { (colName, keys) ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(palette.radiusDp.dp))
+                                        .background(palette.surface)
+                                        .border(1.dp, palette.dim.copy(alpha = 0.2f), RoundedCornerShape(palette.radiusDp.dp))
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(colName, color = palette.text, fontFamily = fontFamily, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                                        Text("${keys.size} game(s)", color = palette.sub, fontFamily = fontFamily, fontSize = 12.sp)
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(palette.surfaceSelected)
+                                            .border(1.dp, palette.accents[0].copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                                            .clickable { onDeleteCollection(colName) }
+                                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    ) {
+                                        Text("Delete", color = palette.accents[0], fontFamily = fontFamily, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            SystemSection.ACHIEVEMENTS -> {
+                var userDraft by remember(raUsername) { mutableStateOf(raUsername) }
+                var keyDraft by remember(raApiKey) { mutableStateOf(raApiKey) }
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    item {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(palette.radiusDp.dp))
+                                .background(palette.surface)
+                                .border(1.dp, palette.dim.copy(alpha = 0.2f), RoundedCornerShape(palette.radiusDp.dp))
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text("RetroAchievements Web API", color = palette.text, fontFamily = fontFamily, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            Text("Enter your username and Web API Key from retroachievements.org/settings.", color = palette.sub, fontFamily = fontFamily, fontSize = 12.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                OutlinedTextField(
+                                    value = userDraft,
+                                    onValueChange = { userDraft = it },
+                                    singleLine = true,
+                                    label = { Text("Username", color = palette.sub, fontFamily = fontFamily) },
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedTextColor = palette.text,
+                                        unfocusedTextColor = palette.text,
+                                        focusedBorderColor = palette.accents[3],
+                                        unfocusedBorderColor = palette.dim.copy(alpha = 0.4f),
+                                        focusedContainerColor = palette.bgTop,
+                                        unfocusedContainerColor = palette.bgTop,
+                                    ),
+                                    modifier = Modifier.weight(1f),
+                                )
+                                OutlinedTextField(
+                                    value = keyDraft,
+                                    onValueChange = { keyDraft = it },
+                                    singleLine = true,
+                                    label = { Text("Web API Key", color = palette.sub, fontFamily = fontFamily) },
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedTextColor = palette.text,
+                                        unfocusedTextColor = palette.text,
+                                        focusedBorderColor = palette.accents[3],
+                                        unfocusedBorderColor = palette.dim.copy(alpha = 0.4f),
+                                        focusedContainerColor = palette.bgTop,
+                                        unfocusedContainerColor = palette.bgTop,
+                                    ),
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(palette.accents[3])
+                                        .clickable { onSaveRaCredentials(userDraft, keyDraft) }
+                                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                                ) {
+                                    Text("Save & Sync", color = palette.onAccent, fontFamily = fontFamily, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(palette.surfaceSelected)
+                                        .border(1.dp, palette.dim.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                                        .clickable(onClick = onRefreshRa)
+                                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                                ) {
+                                    Text("Refresh", color = palette.text, fontFamily = fontFamily, fontSize = 13.sp)
+                                }
+                                if (!raStatus.isNullOrBlank()) {
+                                    Text(raStatus, color = palette.accents[2], fontFamily = fontFamily, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                    raSummary?.let { sum ->
+                        item {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(palette.radiusDp.dp))
+                                    .background(palette.surfaceSelected)
+                                    .border(2.dp, palette.accents[0], RoundedCornerShape(palette.radiusDp.dp))
+                                    .padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(sum.username, color = palette.text, fontFamily = fontFamily, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                    Text(if (sum.rank > 0) "Rank #${sum.rank}" else "Unranked", color = palette.accents[0], fontFamily = fontFamily, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                }
+                                if (sum.motto.isNotBlank()) {
+                                    Text("\"${sum.motto}\"", color = palette.sub, fontFamily = fontFamily, fontSize = 13.sp)
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                    Text("Hardcore: ${sum.totalPoints} pts", color = palette.text, fontFamily = fontFamily, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("Softcore: ${sum.totalSoftcorePoints} pts", color = palette.sub, fontFamily = fontFamily, fontSize = 14.sp)
+                                    Text("Recent games: ${sum.recentlyPlayedCount}", color = palette.dim, fontFamily = fontFamily, fontSize = 14.sp)
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -1472,6 +1696,8 @@ private fun GameDetailOverlay(
     coverPath: String?,
     isFavorite: Boolean,
     playCount: Int,
+    collections: Map<String, Set<String>>,
+    onToggleCollection: (String) -> Unit,
     onLaunch: () -> Unit,
     onToggleFavorite: () -> Unit,
     onDismiss: () -> Unit,
@@ -1552,6 +1778,38 @@ private fun GameDetailOverlay(
                             .padding(horizontal = 16.dp, vertical = 10.dp)
                     ) {
                         Text("Close", color = palette.sub, fontFamily = fontFamily, fontSize = 13.sp)
+                    }
+                }
+                if (collections.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text("Collections", color = palette.dim, fontFamily = fontFamily, fontSize = 11.sp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        collections.forEach { (colName, keys) ->
+                            val inCol = game.key in keys
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (inCol) palette.accents[1] else palette.surface)
+                                    .border(
+                                        1.dp,
+                                        if (inCol) palette.accents[1] else palette.dim.copy(alpha = 0.35f),
+                                        RoundedCornerShape(8.dp),
+                                    )
+                                    .clickable { onToggleCollection(colName) }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    if (inCol) "✓ $colName" else "+ $colName",
+                                    color = if (inCol) palette.onAccent else palette.text,
+                                    fontFamily = fontFamily,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (inCol) FontWeight.Bold else FontWeight.Normal,
+                                )
+                            }
+                        }
                     }
                 }
             }

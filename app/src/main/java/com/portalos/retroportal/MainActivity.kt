@@ -28,6 +28,8 @@ import com.portalos.retroportal.data.CoverScraper
 import com.portalos.retroportal.data.IconPackInfo
 import com.portalos.retroportal.data.IconPackManager
 import com.portalos.retroportal.data.InstalledApp
+import com.portalos.retroportal.data.RaUserSummary
+import com.portalos.retroportal.data.RetroAchievements
 import com.portalos.retroportal.data.RetroGame
 import com.portalos.retroportal.data.RetroSystemSpec
 import com.portalos.retroportal.data.RetroSystems
@@ -60,6 +62,11 @@ class MainActivity : ComponentActivity() {
     private var recentKeys = mutableStateOf<List<String>>(emptyList())
     private var playCounts = mutableStateOf<Map<String, Int>>(emptyMap())
     private var hapticsEnabled = mutableStateOf(true)
+    private var collections = mutableStateOf<Map<String, Set<String>>>(emptyMap())
+    private var raUsername = mutableStateOf("")
+    private var raApiKey = mutableStateOf("")
+    private var raSummary = mutableStateOf<RaUserSummary?>(null)
+    private var raStatus = mutableStateOf<String?>(null)
     private var installedApps = mutableStateOf<List<InstalledApp>>(emptyList())
     private var iconPacks = mutableStateOf<List<IconPackInfo>>(emptyList())
     private var activeIconPackPkg = mutableStateOf<String?>(null)
@@ -122,6 +129,9 @@ class MainActivity : ComponentActivity() {
             ?.split('\n')?.filter { it.isNotBlank() } ?: emptyList()
         hapticsEnabled.value = prefs.getBoolean("haptics_enabled", true)
         playCounts.value = loadPlayCounts()
+        collections.value = loadCollections()
+        raUsername.value = prefs.getString("ra_user", "") ?: ""
+        raApiKey.value = prefs.getString("ra_key", "") ?: ""
 
         val emuMap = mutableMapOf<String, String>()
         for (spec in RetroSystems.all) {
@@ -175,6 +185,45 @@ class MainActivity : ComponentActivity() {
                 recentKeys = recentKeys.value,
                 playCounts = playCounts.value,
                 hapticsEnabled = hapticsEnabled.value,
+                collections = collections.value,
+                raUsername = raUsername.value,
+                raApiKey = raApiKey.value,
+                raSummary = raSummary.value,
+                raStatus = raStatus.value,
+                onSaveRaCredentials = { user, key ->
+                    raUsername.value = user.trim()
+                    raApiKey.value = key.trim()
+                    prefs.edit().putString("ra_user", raUsername.value).putString("ra_key", raApiKey.value).apply()
+                    refreshRetroAchievements()
+                },
+                onRefreshRa = { refreshRetroAchievements() },
+                onCreateCollection = { name ->
+                    val clean = name.trim()
+                    if (clean.isNotEmpty() && clean !in collections.value) {
+                        val next = collections.value.toMutableMap()
+                        next[clean] = emptySet()
+                        collections.value = next
+                        saveCollections(next)
+                        statusMessage.value = "Created collection: $clean"
+                    }
+                },
+                onDeleteCollection = { name ->
+                    val next = collections.value.toMutableMap()
+                    next.remove(name)
+                    collections.value = next
+                    saveCollections(next)
+                    statusMessage.value = "Deleted collection: $name"
+                },
+                onToggleGameInCollection = { colName, game ->
+                    val next = collections.value.toMutableMap()
+                    val set = (next[colName] ?: emptySet()).toMutableSet()
+                    val added = set.add(game.key)
+                    if (!added) set.remove(game.key)
+                    next[colName] = set
+                    collections.value = next
+                    saveCollections(next)
+                    statusMessage.value = if (added) "Added to $colName" else "Removed from $colName"
+                },
                 onToggleHaptics = {
                     val next = !hapticsEnabled.value
                     hapticsEnabled.value = next
@@ -432,6 +481,60 @@ class MainActivity : ComponentActivity() {
     private fun savePlayCounts(map: Map<String, Int>) {
         val encoded = map.entries.joinToString("\n") { "${it.key}=${it.value}" }
         prefs.edit().putString("play_counts", encoded).apply()
+    }
+
+    private fun loadCollections(): Map<String, Set<String>> {
+        val raw = prefs.getString("collections_json", null)
+        if (raw.isNullOrBlank()) {
+            return linkedMapOf("Must Play" to emptySet(), "Co-Op" to emptySet(), "Short Sessions" to emptySet())
+        }
+        return runCatching {
+            val obj = org.json.JSONObject(raw)
+            val map = linkedMapOf<String, Set<String>>()
+            val it = obj.keys()
+            while (it.hasNext()) {
+                val name = it.next()
+                val arr = obj.optJSONArray(name) ?: continue
+                val set = mutableSetOf<String>()
+                for (i in 0 until arr.length()) {
+                    arr.optString(i).takeIf { s -> s.isNotEmpty() }?.let { s -> set.add(s) }
+                }
+                map[name] = set
+            }
+            map
+        }.getOrElse {
+            linkedMapOf("Must Play" to emptySet(), "Co-Op" to emptySet(), "Short Sessions" to emptySet())
+        }
+    }
+
+    private fun saveCollections(map: Map<String, Set<String>>) {
+        val obj = org.json.JSONObject()
+        for ((name, set) in map) {
+            val arr = org.json.JSONArray()
+            for (k in set) arr.put(k)
+            obj.put(name, arr)
+        }
+        prefs.edit().putString("collections_json", obj.toString()).apply()
+    }
+
+    private fun refreshRetroAchievements() {
+        val u = raUsername.value
+        val k = raApiKey.value
+        if (u.isBlank() || k.isBlank()) {
+            raStatus.value = "Enter username & Web API key first"
+            return
+        }
+        raStatus.value = "Connecting to RetroAchievements..."
+        lifecycleScope.launch {
+            RetroAchievements.fetchUserSummary(u, k)
+                .onSuccess {
+                    raSummary.value = it
+                    raStatus.value = "Synced: ${it.totalPoints} pts (Rank #${it.rank})"
+                }
+                .onFailure {
+                    raStatus.value = "Failed: ${it.message}"
+                }
+        }
     }
 
     private fun readDeviceStatus(): DeviceStatus {
