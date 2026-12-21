@@ -16,7 +16,7 @@
 
 ---
 
-## Features (v0.2.0)
+## Features (v0.2.1)
 
 - **Universal Android `HOME` Launcher** — Works on any **Android 8.0+** (`minSdk 26`) handheld, tablet, or phone in landscape (optimized for **4:3** and **16:9+** screens). Can be used as your default Home screen or launched as a normal app.
 - **Visuals-First Retro UI & Navigation**
@@ -45,7 +45,7 @@
 
 ## Installation
 
-1. Download **`RetroPortal-v0.2.0-release.apk`** from the [Releases page](https://github.com/hagvalfar/RetroPortal-Android/releases/latest) (recommended — signed, R8-minified, smaller).
+1. Download **`RetroPortal-v0.2.1-release.apk`** from the [Releases page](https://github.com/hagvalfar/RetroPortal-Android/releases/latest) (recommended — signed, R8-minified, smaller).
 2. Sideload the APK on your Android 8.0+ device.
 3. Follow the built-in **6-step Setup Wizard** (optional: set **RetroPortal** as your *Default Home App* in Android Settings).
 

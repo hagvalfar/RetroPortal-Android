@@ -2094,7 +2094,7 @@ private fun SystemTab(
                     SystemSection.RGB -> "${if (rgbEnabled) "ON" else "OFF"} • ${Rg477mHardware.rgbEffectLabel(rgbEffect)} • $rgbBrightness%"
                     SystemSection.INPUT -> "${if (swapButtons) "Nintendo A/B" else "Standard"} • Haptics: ${if (hapticsEnabled) "ON" else "OFF"}"
                     SystemSection.EMULATORS -> "ARMSX2 (PS2), Dolphin, Azahar, RetroArch..."
-                    SystemSection.ABOUT -> "${Rg477mHardware.deviceDisplayName()} • RetroPortal 0.2.0"
+                    SystemSection.ABOUT -> "${Rg477mHardware.deviceDisplayName()} • RetroPortal 0.2.1"
                 }
                 SettingsTileCard(
                     palette = palette,
@@ -2903,7 +2903,7 @@ private fun SystemTab(
 
             SystemSection.ABOUT -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item {
-                    RetroListRow(palette, fontFamily, "RetroPortal Android v0.2.0", "Visuals-first retro launcher • ${Rg477mHardware.deviceDisplayName()}", onClick = {})
+                    RetroListRow(palette, fontFamily, "RetroPortal Android v0.2.1", "Visuals-first retro launcher • ${Rg477mHardware.deviceDisplayName()}", onClick = {})
                 }
                 item {
                     RetroListRow(palette, fontFamily, "Library Cache", "$totalGames games across $totalSystems systems • $coverCount covers cached", onClick = {})
