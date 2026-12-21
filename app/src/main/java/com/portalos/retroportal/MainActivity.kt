@@ -88,10 +88,13 @@ class MainActivity : ComponentActivity() {
     private var homeLayout = mutableStateOf("dashboard")
     private var homeShowHero = mutableStateOf(true)
     private var homeShowRa = mutableStateOf(true)
+    private var homeShowRescan = mutableStateOf(true)
     private var homeShowPinned = mutableStateOf(true)
     private var homeShowRecent = mutableStateOf(true)
     private var homeShowCollections = mutableStateOf(true)
     private var homeShowSystems = mutableStateOf(true)
+    private var homeShowHints = mutableStateOf(true)
+    private var homeShowCustomizeBtn = mutableStateOf(true)
     private var scanlinesOverride = mutableFloatStateOf(-1f)
     private var radiusOverride = mutableFloatStateOf(-1f)
     private var gameGridView = mutableStateOf(true)
@@ -165,10 +168,13 @@ class MainActivity : ComponentActivity() {
         homeLayout.value = prefs.getString("home_layout", "dashboard") ?: "dashboard"
         homeShowHero.value = prefs.getBoolean("home_show_hero", true)
         homeShowRa.value = prefs.getBoolean("home_show_ra", true)
+        homeShowRescan.value = prefs.getBoolean("home_show_rescan", true)
         homeShowPinned.value = prefs.getBoolean("home_show_pinned", true)
         homeShowRecent.value = prefs.getBoolean("home_show_recent", true)
         homeShowCollections.value = prefs.getBoolean("home_show_collections", true)
         homeShowSystems.value = prefs.getBoolean("home_show_systems", true)
+        homeShowHints.value = prefs.getBoolean("home_show_hints", true)
+        homeShowCustomizeBtn.value = prefs.getBoolean("home_show_customize_btn", true)
         scanlinesOverride.floatValue = prefs.getFloat("scanlines_override", -1f)
         radiusOverride.floatValue = prefs.getFloat("radius_override", -1f)
         gameGridView.value = prefs.getBoolean("game_grid_view", true)
@@ -420,10 +426,13 @@ class MainActivity : ComponentActivity() {
                 homeLayout = homeLayout.value,
                 homeShowHero = homeShowHero.value,
                 homeShowRa = homeShowRa.value,
+                homeShowRescan = homeShowRescan.value,
                 homeShowPinned = homeShowPinned.value,
                 homeShowRecent = homeShowRecent.value,
                 homeShowCollections = homeShowCollections.value,
                 homeShowSystems = homeShowSystems.value,
+                homeShowHints = homeShowHints.value,
+                homeShowCustomizeBtn = homeShowCustomizeBtn.value,
                 scanlinesOverride = scanlinesOverride.floatValue,
                 radiusOverride = radiusOverride.floatValue,
                 onCycleHomeLayout = {
@@ -438,10 +447,13 @@ class MainActivity : ComponentActivity() {
                     when (key) {
                         "hero" -> { homeShowHero.value = !homeShowHero.value; prefs.edit().putBoolean("home_show_hero", homeShowHero.value).apply() }
                         "ra" -> { homeShowRa.value = !homeShowRa.value; prefs.edit().putBoolean("home_show_ra", homeShowRa.value).apply() }
+                        "rescan" -> { homeShowRescan.value = !homeShowRescan.value; prefs.edit().putBoolean("home_show_rescan", homeShowRescan.value).apply() }
                         "pinned" -> { homeShowPinned.value = !homeShowPinned.value; prefs.edit().putBoolean("home_show_pinned", homeShowPinned.value).apply() }
                         "recent" -> { homeShowRecent.value = !homeShowRecent.value; prefs.edit().putBoolean("home_show_recent", homeShowRecent.value).apply() }
                         "collections" -> { homeShowCollections.value = !homeShowCollections.value; prefs.edit().putBoolean("home_show_collections", homeShowCollections.value).apply() }
                         "systems" -> { homeShowSystems.value = !homeShowSystems.value; prefs.edit().putBoolean("home_show_systems", homeShowSystems.value).apply() }
+                        "hints" -> { homeShowHints.value = !homeShowHints.value; prefs.edit().putBoolean("home_show_hints", homeShowHints.value).apply() }
+                        "customize_btn" -> { homeShowCustomizeBtn.value = !homeShowCustomizeBtn.value; prefs.edit().putBoolean("home_show_customize_btn", homeShowCustomizeBtn.value).apply() }
                     }
                 },
                 onCycleScanlines = {
@@ -627,6 +639,52 @@ class MainActivity : ComponentActivity() {
                             statusMessage.value = "RGB Brightness: $next%"
                         } else {
                             statusMessage.value = "Could not update RGB brightness"
+                        }
+                    }
+                },
+                onOpenWifiSettings = {
+                    runCatching { startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) }
+                },
+                onOpenBluetoothSettings = {
+                    runCatching { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
+                },
+                onOpenAirplaneSettings = {
+                    runCatching { startActivity(Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS)) }
+                },
+                onOpenAndroidSettings = {
+                    runCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+                },
+                onCycleCpuMode = {
+                    if (!Rg477mHardware.canWriteSettings(this)) {
+                        startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
+                    } else {
+                        val modes = Rg477mHardware.CPU_MODES
+                        val cur = Rg477mHardware.readCpuMode(this)
+                        val idx = modes.indexOfFirst { it.first == cur }
+                        val next = modes[(idx + 1) % modes.size]
+                        Rg477mHardware.writeCpuMode(this, next.first)
+                        statusMessage.value = "Power profile: ${next.second}"
+                    }
+                },
+                onCycleFanMode = {
+                    if (!Rg477mHardware.canWriteSettings(this)) {
+                        startActivity(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
+                    } else {
+                        val modes = Rg477mHardware.FAN_MODES
+                        val cur = Rg477mHardware.readFanMode(this)
+                        val idx = modes.indexOfFirst { it.first == cur }
+                        val next = modes[(idx + 1) % modes.size]
+                        Rg477mHardware.writeFanMode(this, next.first)
+                        statusMessage.value = "Fan speed: ${next.second}"
+                    }
+                },
+                onTakeQuickScreenshot = {
+                    if (!ScreenCaptureHelper.hasPermission()) {
+                        val mgr = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                        requestScreenCapture.launch(mgr.createScreenCaptureIntent())
+                    } else {
+                        ScreenCaptureHelper.takeScreenshot(this) { _, msg ->
+                            statusMessage.value = msg
                         }
                     }
                 },

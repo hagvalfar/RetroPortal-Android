@@ -25,6 +25,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -40,6 +42,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -54,6 +57,7 @@ import com.portalos.retroportal.data.RaUserSummary
 import com.portalos.retroportal.data.RetroGame
 import com.portalos.retroportal.data.RetroSystemSpec
 import com.portalos.retroportal.data.RetroSystems
+import com.portalos.retroportal.overlay.DeviceControls
 import com.portalos.retroportal.overlay.Rg477mHardware
 import com.portalos.retroportal.ui.theme.PixelFontFamily
 import com.portalos.retroportal.ui.theme.PortalThemePalette
@@ -169,10 +173,13 @@ fun PortalRetroScreen(
     homeLayout: String,
     homeShowHero: Boolean,
     homeShowRa: Boolean,
+    homeShowRescan: Boolean,
     homeShowPinned: Boolean,
     homeShowRecent: Boolean,
     homeShowCollections: Boolean,
     homeShowSystems: Boolean,
+    homeShowHints: Boolean,
+    homeShowCustomizeBtn: Boolean,
     scanlinesOverride: Float,
     radiusOverride: Float,
     onCycleHomeLayout: () -> Unit,
@@ -207,6 +214,13 @@ fun PortalRetroScreen(
     onToggleRgb: () -> Unit,
     onCycleRgbEffect: () -> Unit,
     onCycleRgbBrightness: () -> Unit,
+    onOpenWifiSettings: () -> Unit,
+    onOpenBluetoothSettings: () -> Unit,
+    onOpenAirplaneSettings: () -> Unit,
+    onOpenAndroidSettings: () -> Unit,
+    onCycleCpuMode: () -> Unit,
+    onCycleFanMode: () -> Unit,
+    onTakeQuickScreenshot: () -> Unit,
 ) {
     var activeTab by remember { mutableStateOf(PortalTab.HOME) }
     var selectedSystem by remember { mutableStateOf<RetroSystemSpec?>(null) }
@@ -214,6 +228,7 @@ fun PortalRetroScreen(
     var selectedCollection by remember { mutableStateOf<String?>(null) }
     var systemSection by remember { mutableStateOf<SystemSection?>(null) }
     var showGlobalSearch by remember { mutableStateOf(false) }
+    var showQuickSettings by remember { mutableStateOf(false) }
     var detailGame by remember { mutableStateOf<Pair<RetroSystemSpec, RetroGame>?>(null) }
     val haptics = LocalHapticFeedback.current
     val tick: () -> Unit = {
@@ -242,6 +257,7 @@ fun PortalRetroScreen(
         tick()
         when {
             detailGame != null -> detailGame = null
+            showQuickSettings -> showQuickSettings = false
             showGlobalSearch -> showGlobalSearch = false
             systemSection != null -> systemSection = null
             selectedSystem != null -> selectedSystem = null
@@ -277,6 +293,13 @@ fun PortalRetroScreen(
                         tick()
                         showGlobalSearch = !showGlobalSearch
                         true
+                    }
+                    Key.ButtonStart -> {
+                        if (!showOnboarding) {
+                            tick()
+                            showQuickSettings = !showQuickSettings
+                            true
+                        } else false
                     }
                     Key.ButtonR2 -> {
                         launchRandomGame()
@@ -392,7 +415,9 @@ fun PortalRetroScreen(
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                StatusIndicators(palette, deviceStatus, clockText, fontFamily)
+                Box(modifier = Modifier.clickable { tick(); showQuickSettings = true }) {
+                    StatusIndicators(effPalette, deviceStatus, clockText, fontFamily)
+                }
             }
 
             // Classic PortalRetro 4-color accent stripe
@@ -416,10 +441,12 @@ fun PortalRetroScreen(
                         homeLayout = homeLayout,
                         showHero = homeShowHero,
                         showRa = homeShowRa,
+                        showRescan = homeShowRescan,
                         showPinned = homeShowPinned,
                         showRecent = homeShowRecent,
                         showCollections = homeShowCollections,
                         showSystems = homeShowSystems,
+                        showCustomizeBtn = homeShowCustomizeBtn,
                         gamesBySystem = gamesBySystem,
                         installedApps = installedApps,
                         coverPaths = coverPaths,
@@ -544,10 +571,13 @@ fun PortalRetroScreen(
                         homeLayout = homeLayout,
                         homeShowHero = homeShowHero,
                         homeShowRa = homeShowRa,
+                        homeShowRescan = homeShowRescan,
                         homeShowPinned = homeShowPinned,
                         homeShowRecent = homeShowRecent,
                         homeShowCollections = homeShowCollections,
                         homeShowSystems = homeShowSystems,
+                        homeShowHints = homeShowHints,
+                        homeShowCustomizeBtn = homeShowCustomizeBtn,
                         scanlinesOverride = scanlinesOverride,
                         radiusOverride = radiusOverride,
                         onCycleHomeLayout = onCycleHomeLayout,
@@ -605,12 +635,13 @@ fun PortalRetroScreen(
                 }
             }
 
-            // Bottom iiSU-inspired Controller Hint Bar
+            // Bottom Controller Hint Bar (hideable via Customize Home)
+            if (homeShowHints) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(palette.surface.copy(alpha = 0.94f))
-                    .border(1.dp, palette.dim.copy(alpha = 0.14f), RoundedCornerShape(0.dp))
+                    .background(effPalette.surface.copy(alpha = 0.94f))
+                    .border(1.dp, effPalette.dim.copy(alpha = 0.14f), RoundedCornerShape(0.dp))
                     .padding(horizontal = 22.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -620,25 +651,26 @@ fun PortalRetroScreen(
                 val xBtn = if (swapButtons) "Y" else "X"
                 val yBtn = if (swapButtons) "X" else "Y"
                 if (l1r1TabSwitch) {
-                    HintPill(palette, fontFamily, "L1/R1", "Tab")
+                    HintPill(effPalette, fontFamily, "L1/R1", "Tab")
                 }
-                HintPill(palette, fontFamily, okBtn, "Open")
+                HintPill(effPalette, fontFamily, okBtn, "Open")
                 if (activeTab == PortalTab.GAMES) {
-                    HintPill(palette, fontFamily, xBtn, if (selectedSystem != null) "Fav" else "Hide")
+                    HintPill(effPalette, fontFamily, xBtn, if (selectedSystem != null) "Fav" else "Hide")
                 } else if (activeTab == PortalTab.APPS) {
-                    HintPill(palette, fontFamily, xBtn, "Pin Home")
+                    HintPill(effPalette, fontFamily, xBtn, "Pin Home")
                 }
                 if (activeTab == PortalTab.GAMES && selectedSystem != null) {
-                    HintPill(palette, fontFamily, yBtn, "Sort")
+                    HintPill(effPalette, fontFamily, yBtn, "Sort")
                 }
-                HintPill(palette, fontFamily, "SELECT", "Search", onClick = { tick(); showGlobalSearch = true })
-                HintPill(palette, fontFamily, "R2", "Random", onClick = launchRandomGame)
-                HintPill(palette, fontFamily, backBtn, "Back")
+                HintPill(effPalette, fontFamily, "SELECT", "Search", onClick = { tick(); showGlobalSearch = true })
+                HintPill(effPalette, fontFamily, "START", "Quick", onClick = { tick(); showQuickSettings = true })
+                HintPill(effPalette, fontFamily, "R2", "Random", onClick = launchRandomGame)
+                HintPill(effPalette, fontFamily, backBtn, "Back")
                 Spacer(Modifier.weight(1f))
                 if (!statusMessage.isNullOrBlank()) {
                     Text(
                         statusMessage,
-                        color = palette.accents[2],
+                        color = effPalette.accents[2],
                         fontFamily = fontFamily,
                         fontSize = 11.sp,
                         maxLines = 1,
@@ -646,6 +678,50 @@ fun PortalRetroScreen(
                     )
                 }
             }
+            }
+        }
+
+        // Theme-adaptive Quick Settings Control Center (START or tap Status Pill)
+        if (showQuickSettings) {
+            QuickSettingsOverlay(
+                palette = effPalette,
+                fontFamily = fontFamily,
+                rgbEnabled = rgbEnabled,
+                rgbEffect = rgbEffect,
+                hapticsEnabled = hapticsEnabled,
+                bgmEnabled = bgmEnabled,
+                bgmStyle = bgmStyle,
+                overlayEnabled = overlayEnabled,
+                onToggleRgb = { tick(); onToggleRgb() },
+                onCycleRgbEffect = { tick(); onCycleRgbEffect() },
+                onToggleHaptics = { tick(); onToggleHaptics() },
+                onToggleBgm = { tick(); onToggleBgm() },
+                onNextBgmTrack = { tick(); onNextBgmTrack() },
+                onOpenWifi = { showQuickSettings = false; onOpenWifiSettings() },
+                onOpenBluetooth = { showQuickSettings = false; onOpenBluetoothSettings() },
+                onOpenAirplane = { showQuickSettings = false; onOpenAirplaneSettings() },
+                onOpenSettings = { showQuickSettings = false; onOpenAndroidSettings() },
+                onCycleCpu = { tick(); onCycleCpuMode() },
+                onCycleFan = { tick(); onCycleFanMode() },
+                onRescanRoms = { tick(); onRescanRoms() },
+                onOpenThemeStore = {
+                    tick()
+                    showQuickSettings = false
+                    activeTab = PortalTab.SYSTEM
+                    systemSection = SystemSection.THEME_STORE
+                },
+                onOpenOverlay = {
+                    tick()
+                    showQuickSettings = false
+                    onTestOpenOverlay()
+                },
+                onTakeScreenshot = {
+                    tick()
+                    showQuickSettings = false
+                    onTakeQuickScreenshot()
+                },
+                onDismiss = { showQuickSettings = false },
+            )
         }
 
         // Global Search Overlay (SELECT)
@@ -877,10 +953,12 @@ private fun HomeTab(
     homeLayout: String,
     showHero: Boolean,
     showRa: Boolean,
+    showRescan: Boolean,
     showPinned: Boolean,
     showRecent: Boolean,
     showCollections: Boolean,
     showSystems: Boolean,
+    showCustomizeBtn: Boolean,
     gamesBySystem: Map<String, List<RetroGame>>,
     installedApps: List<InstalledApp>,
     coverPaths: Map<String, String>,
@@ -1086,6 +1164,7 @@ private fun HomeTab(
                 }
 
                 // Quick Rescan Card
+                if (showRescan) {
                 var scanFocused by remember { mutableStateOf(false) }
                 val scanScale by animateFloatAsState(if (scanFocused) 1.035f else 1f, tween(100), label = "scanScale")
                 Box(
@@ -1110,6 +1189,7 @@ private fun HomeTab(
                         Text(if (scanning) "..." else "↻", color = palette.accents[2], fontFamily = fontFamily, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                         Text(if (scanning) "Scanning" else "Rescan", color = palette.text, fontFamily = fontFamily, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
+                }
                 }
                 }
             }
@@ -1254,6 +1334,7 @@ private fun HomeTab(
             }
         }
 
+        if (showCustomizeBtn) {
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 FocusableChip(
@@ -1268,6 +1349,7 @@ private fun HomeTab(
                     onClick = onCustomizeHome,
                 )
             }
+        }
         }
     }
 }
@@ -1840,10 +1922,13 @@ private fun SystemTab(
     homeLayout: String,
     homeShowHero: Boolean,
     homeShowRa: Boolean,
+    homeShowRescan: Boolean,
     homeShowPinned: Boolean,
     homeShowRecent: Boolean,
     homeShowCollections: Boolean,
     homeShowSystems: Boolean,
+    homeShowHints: Boolean,
+    homeShowCustomizeBtn: Boolean,
     scanlinesOverride: Float,
     radiusOverride: Float,
     onCycleHomeLayout: () -> Unit,
@@ -1986,10 +2071,13 @@ private fun SystemTab(
                 item { Text("HOME SCREEN WIDGETS", color = palette.sub, fontFamily = fontFamily, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                 item { RetroListRow(palette, fontFamily, "Hero Summary Strip: ${if (homeShowHero) "ON" else "OFF"}", "Library count & rescan banner at top", onClick = { onToggleHomeWidget("hero") }) }
                 item { RetroListRow(palette, fontFamily, "RetroAchievements Card: ${if (homeShowRa) "ON" else "OFF"}", "Score & rank widget in Hero strip", onClick = { onToggleHomeWidget("ra") }) }
+                item { RetroListRow(palette, fontFamily, "Rescan Button Card: ${if (homeShowRescan) "ON" else "OFF"}", "Quick Rescan tile in Hero strip", onClick = { onToggleHomeWidget("rescan") }) }
                 item { RetroListRow(palette, fontFamily, "Pinned Row: ${if (homeShowPinned) "ON" else "OFF"}", "Games & apps pinned to Home", onClick = { onToggleHomeWidget("pinned") }) }
                 item { RetroListRow(palette, fontFamily, "Continue Playing Row: ${if (homeShowRecent) "ON" else "OFF"}", "Recently played & favorite games", onClick = { onToggleHomeWidget("recent") }) }
                 item { RetroListRow(palette, fontFamily, "Collections Strip: ${if (homeShowCollections) "ON" else "OFF"}", "Quick access to custom collections", onClick = { onToggleHomeWidget("collections") }) }
                 item { RetroListRow(palette, fontFamily, "Quick Systems Row: ${if (homeShowSystems) "ON" else "OFF"}", "Horizontal console shortcuts on Home", onClick = { onToggleHomeWidget("systems") }) }
+                item { RetroListRow(palette, fontFamily, "Bottom Hint Bar: ${if (homeShowHints) "ON" else "OFF"}", "Controller button hints along the bottom edge", onClick = { onToggleHomeWidget("hints") }) }
+                item { RetroListRow(palette, fontFamily, "Customize Home Button: ${if (homeShowCustomizeBtn) "ON" else "OFF"}", "Quick edit button at bottom of Dashboard", onClick = { onToggleHomeWidget("customize_btn") }) }
             }
 
             SystemSection.THEME_STORE -> {
@@ -3698,5 +3786,413 @@ private fun SetupWizardOverlay(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun QuickSettingsOverlay(
+    palette: PortalThemePalette,
+    fontFamily: FontFamily,
+    rgbEnabled: Boolean,
+    rgbEffect: Int,
+    hapticsEnabled: Boolean,
+    bgmEnabled: Boolean,
+    bgmStyle: BgmStyle,
+    overlayEnabled: Boolean,
+    onToggleRgb: () -> Unit,
+    onCycleRgbEffect: () -> Unit,
+    onToggleHaptics: () -> Unit,
+    onToggleBgm: () -> Unit,
+    onNextBgmTrack: () -> Unit,
+    onOpenWifi: () -> Unit,
+    onOpenBluetooth: () -> Unit,
+    onOpenAirplane: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onCycleCpu: () -> Unit,
+    onCycleFan: () -> Unit,
+    onRescanRoms: () -> Unit,
+    onOpenThemeStore: () -> Unit,
+    onOpenOverlay: () -> Unit,
+    onTakeScreenshot: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    var wifiLabel by remember { mutableStateOf(DeviceControls.readWifiLabel(context)) }
+    var wifiOn by remember { mutableStateOf(DeviceControls.isWifiOn(context)) }
+    var btOn by remember { mutableStateOf(DeviceControls.isBluetoothOn(context)) }
+    var autoBright by remember { mutableStateOf(DeviceControls.isAutoBrightness(context)) }
+    var brightness by remember { mutableIntStateOf(DeviceControls.readBrightnessPercent(context)) }
+    var volume by remember { mutableIntStateOf(DeviceControls.readVolumePercent(context)) }
+    var fanMode by remember { mutableIntStateOf(Rg477mHardware.readFanMode(context)) }
+    var cpuMode by remember { mutableIntStateOf(Rg477mHardware.readCpuMode(context)) }
+
+    val cardShape = RoundedCornerShape(palette.radiusDp.dp.coerceAtLeast(10.dp))
+    val pillShape = RoundedCornerShape(if (palette.pixel) 0.dp else 999.dp)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.62f))
+            .clickable(onClick = onDismiss)
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(palette.radiusDp.dp.coerceAtLeast(16.dp)))
+                .background(Brush.verticalGradient(listOf(palette.bgTop.copy(alpha = 0.98f), palette.bgBottom.copy(alpha = 0.98f))))
+                .border(2.dp, palette.accents[3].copy(alpha = 0.6f), RoundedCornerShape(palette.radiusDp.dp.coerceAtLeast(16.dp)))
+                .clickable {}
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            // Row 1: 3 wide connectivity pills (Wi-Fi, Bluetooth, RGB LEDs)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                QsWideTile(
+                    palette = palette,
+                    fontFamily = fontFamily,
+                    icon = "◔",
+                    label = wifiLabel,
+                    active = wifiOn,
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenWifi,
+                )
+                QsWideTile(
+                    palette = palette,
+                    fontFamily = fontFamily,
+                    icon = "ᛒ",
+                    label = if (btOn) "BT On" else "Off",
+                    active = btOn,
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenBluetooth,
+                )
+                QsWideTile(
+                    palette = palette,
+                    fontFamily = fontFamily,
+                    icon = "✦",
+                    label = if (rgbEnabled) "RGB On" else "Off",
+                    active = rgbEnabled,
+                    modifier = Modifier.weight(1f),
+                    onClick = onToggleRgb,
+                )
+            }
+
+            // Row 2: 6 compact toggle icons
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                QsIconTile(
+                    palette = palette,
+                    fontFamily = fontFamily,
+                    icon = if (volume > 0) "🔊" else "🔇",
+                    active = volume > 0,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        DeviceControls.toggleMute(context)
+                        volume = DeviceControls.readVolumePercent(context)
+                    },
+                )
+                QsIconTile(
+                    palette = palette,
+                    fontFamily = fontFamily,
+                    icon = "◐",
+                    active = autoBright,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        DeviceControls.toggleAutoBrightness(context)
+                        autoBright = DeviceControls.isAutoBrightness(context)
+                    },
+                )
+                QsIconTile(
+                    palette = palette,
+                    fontFamily = fontFamily,
+                    icon = "≫",
+                    active = fanMode > 0,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        onCycleFan()
+                        fanMode = Rg477mHardware.readFanMode(context)
+                    },
+                )
+                QsIconTile(
+                    palette = palette,
+                    fontFamily = fontFamily,
+                    icon = "✈",
+                    active = false,
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenAirplane,
+                )
+                QsIconTile(
+                    palette = palette,
+                    fontFamily = fontFamily,
+                    icon = "≈",
+                    active = hapticsEnabled,
+                    modifier = Modifier.weight(1f),
+                    onClick = onToggleHaptics,
+                )
+                QsIconTile(
+                    palette = palette,
+                    fontFamily = fontFamily,
+                    icon = "✧",
+                    active = rgbEnabled,
+                    modifier = Modifier.weight(1f),
+                    onClick = onCycleRgbEffect,
+                )
+            }
+
+            // Row 3: 6 quick-action tiles
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                QsIconTile(palette, fontFamily, "▤", false, Modifier.weight(1f), onRescanRoms)
+                QsIconTile(palette, fontFamily, "↓", false, Modifier.weight(1f), onOpenThemeStore)
+                QsIconTile(palette, fontFamily, "⊞", overlayEnabled, Modifier.weight(1f), onOpenOverlay)
+                QsIconTile(palette, fontFamily, "◎", false, Modifier.weight(1f), onTakeScreenshot)
+                QsIconTile(
+                    palette = palette,
+                    fontFamily = fontFamily,
+                    icon = "▦",
+                    active = cpuMode >= 2,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        onCycleCpu()
+                        cpuMode = Rg477mHardware.readCpuMode(context)
+                    },
+                )
+                QsIconTile(palette, fontFamily, "⏻", false, Modifier.weight(1f), onOpenSettings)
+            }
+
+            // Brightness Pill Slider
+            QsPillSlider(
+                palette = palette,
+                fontFamily = fontFamily,
+                icon = "☼",
+                value = brightness / 100f,
+                rightLabel = "$brightness%",
+                onValueChange = { v ->
+                    val pct = (v * 100f).toInt().coerceIn(5, 100)
+                    brightness = pct
+                    DeviceControls.writeBrightnessPercent(context, pct)
+                },
+            )
+
+            // Volume Pill Slider
+            QsPillSlider(
+                palette = palette,
+                fontFamily = fontFamily,
+                icon = if (volume > 0) "♪" else "×",
+                value = volume / 100f,
+                rightLabel = if (volume == 0) "Muted" else "$volume%",
+                onValueChange = { v ->
+                    val pct = (v * 100f).toInt().coerceIn(0, 100)
+                    volume = pct
+                    DeviceControls.writeVolumePercent(context, pct)
+                },
+            )
+
+            // Music Mini-Player Card
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(cardShape)
+                    .background(palette.surface)
+                    .border(1.dp, palette.dim.copy(alpha = 0.25f), cardShape)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(if (palette.pixel) 0.dp else 10.dp))
+                        .background(palette.accents[3].copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("♫", color = palette.accents[3], fontFamily = fontFamily, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Music", color = palette.text, fontFamily = fontFamily, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        if (bgmEnabled) "Playing • ${bgmStyle.label}" else "Nothing playing",
+                        color = palette.sub,
+                        fontFamily = fontFamily,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                FocusableChip(
+                    palette = palette,
+                    fontFamily = fontFamily,
+                    label = if (bgmEnabled) "Next" else "Play",
+                    bgColor = palette.surfaceSelected,
+                    textColor = palette.text,
+                    horizontalPad = 14,
+                    verticalPad = 6,
+                    fontSize = 12,
+                    onClick = if (bgmEnabled) onNextBgmTrack else onToggleBgm,
+                )
+                FocusableChip(
+                    palette = palette,
+                    fontFamily = fontFamily,
+                    label = if (bgmEnabled) "Off" else "Open",
+                    bgColor = palette.surface,
+                    textColor = palette.accents[3],
+                    horizontalPad = 14,
+                    verticalPad = 6,
+                    fontSize = 12,
+                    onClick = if (bgmEnabled) onToggleBgm else onDismiss,
+                )
+            }
+
+            // Bottom Pull Handle
+            Box(
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 48.dp, height = 4.dp)
+                        .clip(pillShape)
+                        .background(palette.dim.copy(alpha = 0.5f))
+                        .clickable(onClick = onDismiss)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun QsWideTile(
+    palette: PortalThemePalette,
+    fontFamily: FontFamily,
+    icon: String,
+    label: String,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (focused) 1.035f else 1f, tween(100), label = "qswScale")
+    val shape = RoundedCornerShape(if (palette.pixel) 0.dp else 14.dp)
+    Row(
+        modifier = modifier
+            .height(48.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(shape)
+            .background(if (active) palette.accents[3] else palette.surface)
+            .border(
+                width = if (focused) 3.dp else 1.dp,
+                color = if (focused) palette.text else palette.dim.copy(alpha = 0.25f),
+                shape = shape,
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(RoundedCornerShape(if (palette.pixel) 0.dp else 999.dp))
+                .background(if (active) palette.onAccent.copy(alpha = 0.18f) else palette.surfaceSelected),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(icon, color = if (active) palette.onAccent else palette.accents[3], fontFamily = fontFamily, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+        Text(
+            label,
+            color = if (active) palette.onAccent else palette.text,
+            fontFamily = fontFamily,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun QsIconTile(
+    palette: PortalThemePalette,
+    fontFamily: FontFamily,
+    icon: String,
+    active: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    var focused by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (focused) 1.035f else 1f, tween(100), label = "qsiScale")
+    val shape = RoundedCornerShape(if (palette.pixel) 0.dp else 12.dp)
+    Box(
+        modifier = modifier
+            .height(44.dp)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(shape)
+            .background(if (active) palette.accents[3] else palette.surface)
+            .border(
+                width = if (focused) 3.dp else 1.dp,
+                color = if (focused) palette.text else palette.dim.copy(alpha = 0.25f),
+                shape = shape,
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(icon, color = if (active) palette.onAccent else palette.accents[3], fontFamily = fontFamily, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun QsPillSlider(
+    palette: PortalThemePalette,
+    fontFamily: FontFamily,
+    icon: String,
+    value: Float,
+    rightLabel: String,
+    onValueChange: (Float) -> Unit,
+) {
+    val shape = RoundedCornerShape(if (palette.pixel) 0.dp else 999.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(42.dp)
+            .clip(shape)
+            .background(palette.surface)
+            .border(1.dp, palette.dim.copy(alpha = 0.25f), shape)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(shape)
+                .background(palette.accents[3]),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(icon, color = palette.onAccent, fontFamily = fontFamily, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        }
+        Slider(
+            value = value.coerceIn(0f, 1f),
+            onValueChange = onValueChange,
+            modifier = Modifier.weight(1f),
+            colors = SliderDefaults.colors(
+                thumbColor = palette.accents[3],
+                activeTrackColor = palette.accents[3],
+                inactiveTrackColor = palette.surfaceSelected,
+            ),
+        )
+        Text(
+            rightLabel,
+            color = palette.text,
+            fontFamily = fontFamily,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.widthIn(min = 42.dp),
+            textAlign = TextAlign.End,
+        )
     }
 }
