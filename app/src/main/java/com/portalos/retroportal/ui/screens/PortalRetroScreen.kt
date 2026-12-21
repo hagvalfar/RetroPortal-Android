@@ -1,5 +1,6 @@
 package com.portalos.retroportal.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -34,6 +35,7 @@ import com.portalos.retroportal.data.InstalledApp
 import com.portalos.retroportal.data.RetroGame
 import com.portalos.retroportal.data.RetroSystemSpec
 import com.portalos.retroportal.data.RetroSystems
+import com.portalos.retroportal.ui.theme.PixelFontFamily
 import com.portalos.retroportal.ui.theme.PortalThemePalette
 import com.portalos.retroportal.ui.theme.PortalThemes
 import kotlinx.coroutines.delay
@@ -87,8 +89,22 @@ fun PortalRetroScreen(
         }
     }
 
-    val fontFamily = if (palette.pixel) FontFamily.Monospace else FontFamily.SansSerif
+    val fontFamily = if (palette.pixel) PixelFontFamily else FontFamily.SansSerif
     val radius = palette.radiusDp.dp
+
+    val handleBack: () -> Unit = {
+        when {
+            showingThemes -> showingThemes = false
+            selectedSystem != null -> selectedSystem = null
+            activeTab != PortalTab.GAMES -> activeTab = PortalTab.GAMES
+            else -> Unit // Never exit the launcher when pressing B/Back on the root screen
+        }
+    }
+
+    // Intercept system Back & predictive back gesture on Android 14 (RG477M)
+    BackHandler(enabled = true) {
+        handleBack()
+    }
 
     Box(
         modifier = Modifier
@@ -111,12 +127,9 @@ fun PortalRetroScreen(
                         showingThemes = false
                         true
                     }
-                    Key.Back, Key.ButtonB -> {
-                        when {
-                            showingThemes -> { showingThemes = false; true }
-                            selectedSystem != null -> { selectedSystem = null; true }
-                            else -> false
-                        }
+                    Key.Back, Key.ButtonB, Key.Escape -> {
+                        handleBack()
+                        true
                     }
                     else -> false
                 }
@@ -558,7 +571,7 @@ private fun SystemTab(
                         Text(
                             if (active) "✓ ${th.nameEn}" else th.nameEn,
                             color = th.text,
-                            fontFamily = if (th.pixel) FontFamily.Monospace else FontFamily.SansSerif,
+                            fontFamily = if (th.pixel) PixelFontFamily else FontFamily.SansSerif,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                         )

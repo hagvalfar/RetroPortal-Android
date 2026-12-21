@@ -1,6 +1,17 @@
 package com.portalos.retroportal.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import com.portalos.retroportal.R
+
+val PixelFontFamily: FontFamily = FontFamily(
+    Font(R.font.pixelify_sans, FontWeight.Normal),
+    Font(R.font.pixelify_sans, FontWeight.Medium),
+    Font(R.font.pixelify_sans, FontWeight.SemiBold),
+    Font(R.font.pixelify_sans, FontWeight.Bold),
+)
 
 data class PortalThemePalette(
     val id: String,
