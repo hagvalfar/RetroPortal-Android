@@ -113,6 +113,9 @@ fun PortalRetroScreen(
     onTogglePinHome: (String) -> Unit,
     swapButtons: Boolean,
     onToggleSwapButtons: () -> Unit,
+    showOnboarding: Boolean,
+    onCompleteOnboarding: () -> Unit,
+    onRelaunchOnboarding: () -> Unit,
     collections: Map<String, Set<String>>,
     raUsername: String,
     raApiKey: String,
@@ -467,6 +470,7 @@ fun PortalRetroScreen(
                         onToggleHaptics = onToggleHaptics,
                         swapButtons = swapButtons,
                         onToggleSwapButtons = onToggleSwapButtons,
+                        onRelaunchOnboarding = onRelaunchOnboarding,
                         collections = collections,
                         raUsername = raUsername,
                         raApiKey = raApiKey,
@@ -580,6 +584,37 @@ fun PortalRetroScreen(
                     onToggleFavorite(game)
                 },
                 onDismiss = { detailGame = null },
+            )
+        }
+
+        // First-launch / Relaunchable Setup Wizard (iiSU-inspired, PortalRetro aesthetic)
+        if (showOnboarding) {
+            SetupWizardOverlay(
+                palette = palette,
+                fontFamily = fontFamily,
+                gameGridView = gameGridView,
+                swapButtons = swapButtons,
+                deviceWideScan = deviceWideScan,
+                allFilesGranted = allFilesGranted,
+                romRootLabel = romRootLabel,
+                scanning = scanning,
+                totalGames = gamesBySystem.values.sumOf { it.size },
+                totalSystems = gamesBySystem.size,
+                installedApps = installedApps,
+                pinnedHomeKeys = pinnedHomeKeys,
+                raUsername = raUsername,
+                raApiKey = raApiKey,
+                raSummary = raSummary,
+                raStatus = raStatus,
+                onSelectTheme = onSelectTheme,
+                onToggleGameView = onToggleGameView,
+                onToggleSwapButtons = onToggleSwapButtons,
+                onToggleDeviceWideScan = onToggleDeviceWideScan,
+                onPickRomFolder = onPickRomFolder,
+                onRescanRoms = onRescanRoms,
+                onTogglePinApp = { app -> tick(); onTogglePinHome("app:${app.packageName}") },
+                onSaveRaCredentials = onSaveRaCredentials,
+                onFinish = { tick(); onCompleteOnboarding() },
             )
         }
     }
@@ -1431,6 +1466,7 @@ private fun SystemTab(
     onToggleHaptics: () -> Unit,
     swapButtons: Boolean,
     onToggleSwapButtons: () -> Unit,
+    onRelaunchOnboarding: () -> Unit,
     collections: Map<String, Set<String>>,
     raUsername: String,
     raApiKey: String,
@@ -1953,6 +1989,15 @@ private fun SystemTab(
                 item {
                     RetroListRow(palette, fontFamily, "PS2 Default Emulator", "ARMSX2 (come.nanodata.armsx2 / com.emulator.armsx2)", onClick = {})
                 }
+                item {
+                    RetroListRow(
+                        palette,
+                        fontFamily,
+                        "Relaunch Setup Wizard",
+                        "Run the guided first-start setup again (Theme, ROMs, Apps, RetroAchievements)",
+                        onClick = onRelaunchOnboarding,
+                    )
+                }
             }
         }
     }
@@ -2442,3 +2487,454 @@ private fun GameDetailOverlay(
 }
 
 private fun currentClock(): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+
+@Composable
+private fun SetupWizardOverlay(
+    palette: PortalThemePalette,
+    fontFamily: FontFamily,
+    gameGridView: Boolean,
+    swapButtons: Boolean,
+    deviceWideScan: Boolean,
+    allFilesGranted: Boolean,
+    romRootLabel: String?,
+    scanning: Boolean,
+    totalGames: Int,
+    totalSystems: Int,
+    installedApps: List<InstalledApp>,
+    pinnedHomeKeys: Set<String>,
+    raUsername: String,
+    raApiKey: String,
+    raSummary: RaUserSummary?,
+    raStatus: String?,
+    onSelectTheme: (PortalThemePalette) -> Unit,
+    onToggleGameView: () -> Unit,
+    onToggleSwapButtons: () -> Unit,
+    onToggleDeviceWideScan: () -> Unit,
+    onPickRomFolder: () -> Unit,
+    onRescanRoms: () -> Unit,
+    onTogglePinApp: (InstalledApp) -> Unit,
+    onSaveRaCredentials: (String, String) -> Unit,
+    onFinish: () -> Unit,
+) {
+    val steps = listOf("Welcome", "Style", "ROMs", "Apps", "RA", "Done")
+    var step by remember { mutableIntStateOf(0) }
+    var userDraft by remember(raUsername) { mutableStateOf(raUsername) }
+    var keyDraft by remember(raApiKey) { mutableStateOf(raApiKey) }
+    val shape = RoundedCornerShape(palette.radiusDp.dp)
+    val pillRadius = if (palette.pixel) 0.dp else 999.dp
+
+    BackHandler(enabled = true) {
+        if (step > 0) step-- else onFinish()
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(palette.bgTop, palette.bgBottom)))
+            .onPreviewKeyEvent { ev ->
+                if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (ev.key) {
+                    Key.Back, Key.ButtonB, Key.Escape -> {
+                        if (step > 0) step-- else onFinish()
+                        true
+                    }
+                    else -> false
+                }
+            }
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Wizard Top Stepper Bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    "SETUP",
+                    color = palette.accents[3],
+                    fontFamily = fontFamily,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.2.sp,
+                )
+                Spacer(Modifier.width(6.dp))
+                steps.forEachIndexed { idx, label ->
+                    val active = idx == step
+                    val done = idx < step
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(pillRadius))
+                            .background(
+                                when {
+                                    active -> palette.accents[3]
+                                    done -> palette.surfaceSelected
+                                    else -> palette.surface
+                                }
+                            )
+                            .border(
+                                1.dp,
+                                when {
+                                    active -> palette.accents[3]
+                                    done -> palette.accents[2]
+                                    else -> palette.dim.copy(alpha = 0.25f)
+                                },
+                                RoundedCornerShape(pillRadius),
+                            )
+                            .clickable { step = idx }
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            label,
+                            color = if (active) palette.onAccent else if (done) palette.text else palette.dim,
+                            fontFamily = fontFamily,
+                            fontSize = 11.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "Skip",
+                    color = palette.sub,
+                    fontFamily = fontFamily,
+                    fontSize = 12.sp,
+                    modifier = Modifier.clickable(onClick = onFinish).padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+
+            // Classic 4-color PortalRetro accent stripe
+            Column(modifier = Modifier.fillMaxWidth()) {
+                palette.accents.forEach { c ->
+                    Box(modifier = Modifier.fillMaxWidth().height(2.dp).background(c.copy(alpha = 0.85f)))
+                }
+            }
+
+            // Step Body
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 16.dp),
+            ) {
+                when (step) {
+                    0 -> Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            "PORTAL RETRO",
+                            color = palette.text,
+                            fontFamily = fontFamily,
+                            fontSize = 30.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 2.sp,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "Your retro-styled, visuals-first launcher for Anbernic RG477M.",
+                            color = palette.sub,
+                            fontFamily = fontFamily,
+                            fontSize = 15.sp,
+                            textAlign = TextAlign.Center,
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            palette.accents.forEach { c ->
+                                Box(modifier = Modifier.size(width = 40.dp, height = 8.dp).clip(RoundedCornerShape(4.dp)).background(c))
+                            }
+                        }
+                        Spacer(Modifier.height(22.dp))
+                        Text(
+                            "This quick setup configures your theme, ROM library, Quick-Access apps and optional RetroAchievements.",
+                            color = palette.dim,
+                            fontFamily = fontFamily,
+                            fontSize = 13.sp,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+
+                    1 -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        item {
+                            Text("Choose Your Look & Controls", color = palette.text, fontFamily = fontFamily, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                        }
+                        item {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                Box(modifier = Modifier.weight(1f)) {
+                                    RetroListRow(
+                                        palette,
+                                        fontFamily,
+                                        "Layout: ${if (gameGridView) "Tiles (Cover Grid)" else "List"}",
+                                        "Tap / A to switch",
+                                        onClick = onToggleGameView,
+                                    )
+                                }
+                                Box(modifier = Modifier.weight(1f)) {
+                                    RetroListRow(
+                                        palette,
+                                        fontFamily,
+                                        "Buttons: ${if (swapButtons) "Nintendo (A/B)" else "Standard"}",
+                                        "Swap A/B & X/Y hints",
+                                        onClick = onToggleSwapButtons,
+                                    )
+                                }
+                            }
+                        }
+                        item {
+                            val featured = remember {
+                                listOf("portal", "pixel16", "iisu_clean", "wiisu_sky", "dmg", "crt_amber", "snes", "cyber")
+                                    .mapNotNull { id -> PortalThemes.all.firstOrNull { it.id == id } }
+                                    .ifEmpty { PortalThemes.all.take(8) }
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                featured.chunked(4).forEach { row ->
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                        row.forEach { th ->
+                                            val active = th.id == palette.id
+                                            var focused by remember { mutableStateOf(false) }
+                                            val scale by animateFloatAsState(if (focused) 1.04f else 1f, tween(110), label = "wizTh")
+                                            Column(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .graphicsLayer { scaleX = scale; scaleY = scale }
+                                                    .clip(RoundedCornerShape(th.radiusDp.dp))
+                                                    .background(Brush.verticalGradient(listOf(th.bgTop, th.bgBottom)))
+                                                    .border(
+                                                        width = if (focused) 3.5.dp else if (active) 2.5.dp else 1.dp,
+                                                        color = if (focused) palette.text else if (active) th.accents[3] else th.dim.copy(alpha = 0.4f),
+                                                        shape = RoundedCornerShape(th.radiusDp.dp),
+                                                    )
+                                                    .onFocusChanged { focused = it.isFocused }
+                                                    .focusable()
+                                                    .clickable { onSelectTheme(th) }
+                                                    .padding(10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(5.dp),
+                                            ) {
+                                                Text(
+                                                    if (active) "✓ ${th.nameEn}" else th.nameEn,
+                                                    color = th.text,
+                                                    fontFamily = if (th.pixel) PixelFontFamily else FontFamily.SansSerif,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                    th.accents.forEach { a ->
+                                                        Box(modifier = Modifier.size(width = 16.dp, height = 6.dp).background(a))
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    2 -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        item {
+                            Text("Import Your ROM Library", color = palette.text, fontFamily = fontFamily, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                            Text("Choose automatic device-wide scanning (internal + SD card, 3 levels deep) or pick a folder.", color = palette.sub, fontFamily = fontFamily, fontSize = 12.sp)
+                        }
+                        item {
+                            RetroListRow(
+                                palette,
+                                fontFamily,
+                                "Device-wide ROM Scan: ${if (deviceWideScan) "ON" else "OFF"}",
+                                if (allFilesGranted) "All Files Access granted" else "Tap / A to enable and grant All Files Access",
+                                onClick = onToggleDeviceWideScan,
+                            )
+                        }
+                        item {
+                            RetroListRow(
+                                palette,
+                                fontFamily,
+                                "Manual ROMs Folder (SAF)",
+                                romRootLabel ?: "Not selected",
+                                onClick = onPickRomFolder,
+                            )
+                        }
+                        item {
+                            RetroListRow(
+                                palette,
+                                fontFamily,
+                                if (scanning) "Scanning ROMs..." else "Scan Now",
+                                "Currently found: $totalGames game(s) across $totalSystems system(s)",
+                                onClick = onRescanRoms,
+                            )
+                        }
+                    }
+
+                    3 -> Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Pin Quick-Access Apps to Home", color = palette.text, fontFamily = fontFamily, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                        Text("Tap any emulator or app to pin it directly on your Home screen (${pinnedHomeKeys.count { it.startsWith("app:") }} pinned).", color = palette.sub, fontFamily = fontFamily, fontSize = 12.sp)
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(4),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            items(installedApps, key = { "wiz_app_${it.packageName}" }) { app ->
+                                val pinned = "app:${app.packageName}" in pinnedHomeKeys
+                                AppTileCard(
+                                    palette = palette,
+                                    fontFamily = fontFamily,
+                                    app = app,
+                                    isPinned = pinned,
+                                    onClick = { onTogglePinApp(app) },
+                                )
+                            }
+                        }
+                    }
+
+                    4 -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        item {
+                            Text("RetroAchievements (Optional)", color = palette.text, fontFamily = fontFamily, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                            Text("Enter your Username and Web API Key from retroachievements.org/settings.", color = palette.sub, fontFamily = fontFamily, fontSize = 12.sp)
+                        }
+                        item {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                OutlinedTextField(
+                                    value = userDraft,
+                                    onValueChange = { userDraft = it },
+                                    singleLine = true,
+                                    label = { Text("Username", color = palette.sub, fontFamily = fontFamily) },
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedTextColor = palette.text,
+                                        unfocusedTextColor = palette.text,
+                                        focusedBorderColor = palette.accents[3],
+                                        unfocusedBorderColor = palette.dim.copy(alpha = 0.4f),
+                                        focusedContainerColor = palette.surface,
+                                        unfocusedContainerColor = palette.surface,
+                                    ),
+                                    modifier = Modifier.weight(1f),
+                                )
+                                OutlinedTextField(
+                                    value = keyDraft,
+                                    onValueChange = { keyDraft = it },
+                                    singleLine = true,
+                                    label = { Text("Web API Key", color = palette.sub, fontFamily = fontFamily) },
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedTextColor = palette.text,
+                                        unfocusedTextColor = palette.text,
+                                        focusedBorderColor = palette.accents[3],
+                                        unfocusedBorderColor = palette.dim.copy(alpha = 0.4f),
+                                        focusedContainerColor = palette.surface,
+                                        unfocusedContainerColor = palette.surface,
+                                    ),
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                        item {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(shape)
+                                        .background(palette.accents[3])
+                                        .clickable { onSaveRaCredentials(userDraft, keyDraft) }
+                                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                                ) {
+                                    Text("Save & Sync", color = palette.onAccent, fontFamily = fontFamily, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                }
+                                if (!raStatus.isNullOrBlank()) {
+                                    Text(raStatus, color = palette.accents[2], fontFamily = fontFamily, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                        raSummary?.let { sum ->
+                            item {
+                                Text(
+                                    "Connected as ${sum.username} • ${sum.totalPoints} pts • Rank #${sum.rank}",
+                                    color = palette.accents[2],
+                                    fontFamily = fontFamily,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                    }
+
+                    else -> Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text("You're All Set!", color = palette.text, fontFamily = fontFamily, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                        Spacer(Modifier.height(14.dp))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth(0.75f)
+                                .clip(shape)
+                                .background(palette.surface)
+                                .border(1.5.dp, palette.accents[3].copy(alpha = 0.6f), shape)
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text("Theme: ${palette.nameEn} • ${if (gameGridView) "Tiles" else "List"}", color = palette.text, fontFamily = fontFamily, fontSize = 14.sp)
+                            Text("Buttons: ${if (swapButtons) "Nintendo (A/B & X/Y swapped)" else "Standard"}", color = palette.text, fontFamily = fontFamily, fontSize = 14.sp)
+                            Text("Library: $totalGames game(s) across $totalSystems system(s)", color = palette.text, fontFamily = fontFamily, fontSize = 14.sp)
+                            Text("Pinned Apps: ${pinnedHomeKeys.count { it.startsWith("app:") }}", color = palette.text, fontFamily = fontFamily, fontSize = 14.sp)
+                            Text("RetroAchievements: ${raSummary?.let { "${it.username} (${it.totalPoints} pts)" } ?: "Not connected"}", color = palette.sub, fontFamily = fontFamily, fontSize = 14.sp)
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            "Tip: Set Portal Retro as your Default Home App in Android Settings to replace the stock launcher.",
+                            color = palette.dim,
+                            fontFamily = fontFamily,
+                            fontSize = 11.sp,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            }
+
+            // Bottom Navigation Bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(palette.surface.copy(alpha = 0.94f))
+                    .padding(horizontal = 24.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(shape)
+                        .background(if (step > 0) palette.surfaceSelected else Color.Transparent)
+                        .border(1.dp, if (step > 0) palette.dim.copy(alpha = 0.4f) else Color.Transparent, shape)
+                        .clickable { if (step > 0) step-- }
+                        .padding(horizontal = 16.dp, vertical = 9.dp)
+                ) {
+                    Text(if (step > 0) "← Back" else "", color = palette.text, fontFamily = fontFamily, fontSize = 13.sp)
+                }
+                Text("Step ${step + 1} / ${steps.size}", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp)
+                Box(
+                    modifier = Modifier
+                        .clip(shape)
+                        .background(palette.accents[3])
+                        .clickable { if (step < steps.lastIndex) step++ else onFinish() }
+                        .padding(horizontal = 22.dp, vertical = 9.dp)
+                ) {
+                    Text(
+                        when (step) {
+                            0 -> "Start Setup →"
+                            steps.lastIndex -> "Launch Portal ✓"
+                            else -> "Next →"
+                        },
+                        color = palette.onAccent,
+                        fontFamily = fontFamily,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
+    }
+}

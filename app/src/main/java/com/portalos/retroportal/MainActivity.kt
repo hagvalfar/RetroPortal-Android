@@ -64,6 +64,7 @@ class MainActivity : ComponentActivity() {
     private var hapticsEnabled = mutableStateOf(true)
     private var pinnedHomeKeys = mutableStateOf<Set<String>>(emptySet())
     private var swapButtons = mutableStateOf(false)
+    private var showOnboarding = mutableStateOf(false)
     private var collections = mutableStateOf<Map<String, Set<String>>>(emptyMap())
     private var raUsername = mutableStateOf("")
     private var raApiKey = mutableStateOf("")
@@ -132,6 +133,7 @@ class MainActivity : ComponentActivity() {
         hapticsEnabled.value = prefs.getBoolean("haptics_enabled", true)
         pinnedHomeKeys.value = prefs.getStringSet("pinned_home_keys", emptySet())?.toSet() ?: emptySet()
         swapButtons.value = prefs.getBoolean("swap_buttons", false)
+        showOnboarding.value = !prefs.getBoolean("onboarding_done", false)
         playCounts.value = loadPlayCounts()
         collections.value = loadCollections()
         raUsername.value = prefs.getString("ra_user", "") ?: ""
@@ -204,6 +206,15 @@ class MainActivity : ComponentActivity() {
                     swapButtons.value = next
                     prefs.edit().putBoolean("swap_buttons", next).apply()
                     statusMessage.value = if (next) "Button layout: Nintendo (A/B & X/Y swapped)" else "Button layout: Standard"
+                },
+                showOnboarding = showOnboarding.value,
+                onCompleteOnboarding = {
+                    showOnboarding.value = false
+                    prefs.edit().putBoolean("onboarding_done", true).apply()
+                    statusMessage.value = "Setup complete — welcome to Portal Retro!"
+                },
+                onRelaunchOnboarding = {
+                    showOnboarding.value = true
                 },
                 collections = collections.value,
                 raUsername = raUsername.value,
