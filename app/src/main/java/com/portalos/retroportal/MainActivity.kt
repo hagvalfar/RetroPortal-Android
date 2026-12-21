@@ -540,6 +540,7 @@ class MainActivity : ComponentActivity() {
                         statusMessage.value = "Next track (${bgmStyle.value.label})"
                     }
                 },
+                bgmTrackTitle = { bgmPlayer.currentTrackTitle },
                 onToggleLaunchJingle = {
                     val next = !launchJingle.value
                     launchJingle.value = next

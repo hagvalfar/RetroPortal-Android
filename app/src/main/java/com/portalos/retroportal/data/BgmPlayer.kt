@@ -31,6 +31,16 @@ class BgmPlayer(private val context: Context) {
     var style: BgmStyle = BgmStyle.ZEN
     var volumeLevel: Int = 5 // 1..10
 
+    /** Readable name of the track that is loaded right now, or null when nothing plays. */
+    val currentTrackTitle: String?
+        get() = if (musicPlayer == null) null else lastTrack
+            ?.substringAfterLast('/')
+            ?.substringBeforeLast('.')
+            ?.replace('_', ' ')
+            ?.replace('-', ' ')
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+
     private val audioExts = setOf(".ogg", ".mp3", ".wav", ".flac", ".m4a")
 
     private fun listAssetTracks(folder: String): List<String> = runCatching {
