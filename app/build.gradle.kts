@@ -12,12 +12,30 @@ android {
         applicationId = "com.portalos.retroportal"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
+    }
+
+    signingConfigs {
+        create("release") {
+            val ksFile = file("retroportal-release.keystore")
+            if (ksFile.exists()) {
+                storeFile = ksFile
+                storePassword = "retroportal2026"
+                keyAlias = "retroportal"
+                keyPassword = "retroportal2026"
+            }
+        }
     }
 
     buildTypes {
         release {
+            val ksFile = file("retroportal-release.keystore")
+            signingConfig = if (ksFile.exists()) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

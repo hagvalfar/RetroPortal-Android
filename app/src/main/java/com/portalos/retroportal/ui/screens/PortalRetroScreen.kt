@@ -2059,7 +2059,7 @@ private fun SystemTab(
                     SystemSection.RGB -> "${if (rgbEnabled) "ON" else "OFF"} • ${Rg477mHardware.rgbEffectLabel(rgbEffect)} • $rgbBrightness%"
                     SystemSection.INPUT -> "${if (swapButtons) "Nintendo A/B" else "Standard"} • Haptics: ${if (hapticsEnabled) "ON" else "OFF"}"
                     SystemSection.EMULATORS -> "ARMSX2 (PS2), Dolphin, Azahar, RetroArch..."
-                    SystemSection.ABOUT -> "RG477M 4:3 • RetroPortal 0.2.0"
+                    SystemSection.ABOUT -> "${Rg477mHardware.deviceDisplayName()} • RetroPortal 0.2.0"
                 }
                 SettingsTileCard(
                     palette = palette,
@@ -2676,7 +2676,10 @@ private fun SystemTab(
                 }
             }
 
-            SystemSection.OVERLAY -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SystemSection.OVERLAY -> {
+                val ovCtx = LocalContext.current
+                val hasAnbernic = remember { Rg477mHardware.hasAnbernicHardware(ovCtx) }
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item {
                     RetroListRow(
                         palette = palette,
@@ -2697,7 +2700,7 @@ private fun SystemTab(
                 }
                 item {
                     val hkLabel = when (overlayHotkey) {
-                        "f10" -> "F10 (RG477M Function Key)"
+                        "f10" -> "F10 (Function Key)"
                         "select_start" -> "SELECT + START"
                         else -> "L3 + R3 (Recommended)"
                     }
@@ -2718,14 +2721,16 @@ private fun SystemTab(
                         onClick = onOpenHotkeyAccessibility,
                     )
                 }
-                item {
-                    RetroListRow(
-                        palette = palette,
-                        fontFamily = fontFamily,
-                        title = "RG477M Hardware Control: ${if (canWriteSysSettings) "Granted" else "Tap to Grant"}",
-                        subtitle = "Enables real cpu_mode, fan_mode & scaling tweaks via WRITE_SETTINGS (no root)",
-                        onClick = onGrantWriteSettings,
-                    )
+                if (hasAnbernic) {
+                    item {
+                        RetroListRow(
+                            palette = palette,
+                            fontFamily = fontFamily,
+                            title = "Anbernic Hardware Control: ${if (canWriteSysSettings) "Granted" else "Tap to Grant"}",
+                            subtitle = "Enables real cpu_mode, fan_mode & scaling tweaks via WRITE_SETTINGS (no root)",
+                            onClick = onGrantWriteSettings,
+                        )
+                    }
                 }
                 item {
                     RetroListRow(
@@ -2754,6 +2759,7 @@ private fun SystemTab(
                         onClick = onGrantOverlayPerm,
                     )
                 }
+            }
             }
 
             SystemSection.RGB -> {
@@ -2858,7 +2864,7 @@ private fun SystemTab(
 
             SystemSection.ABOUT -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item {
-                    RetroListRow(palette, fontFamily, "RetroPortal Android v0.2.0", "Visuals-first retro launcher for Anbernic RG477M", onClick = {})
+                    RetroListRow(palette, fontFamily, "RetroPortal Android v0.2.0", "Visuals-first retro launcher • ${Rg477mHardware.deviceDisplayName()}", onClick = {})
                 }
                 item {
                     RetroListRow(palette, fontFamily, "Library Cache", "$totalGames games across $totalSystems systems • $coverCount covers cached", onClick = {})
@@ -3553,7 +3559,7 @@ private fun SetupWizardOverlay(
                         )
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "Your retro-styled, visuals-first launcher for Anbernic RG477M.",
+                            "Your retro-styled, visuals-first launcher for ${Rg477mHardware.deviceDisplayName()}.",
                             color = palette.sub,
                             fontFamily = fontFamily,
                             fontSize = 15.sp,
@@ -3885,6 +3891,7 @@ private fun QuickSettingsOverlay(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val hasAnbernic = remember { Rg477mHardware.hasAnbernicHardware(context) }
     var wifiLabel by remember { mutableStateOf(DeviceControls.readWifiLabel(context)) }
     var wifiOn by remember { mutableStateOf(DeviceControls.isWifiOn(context)) }
     var btOn by remember { mutableStateOf(DeviceControls.isBluetoothOn(context)) }
@@ -4029,30 +4036,51 @@ private fun QuickSettingsOverlay(
                             autoBright = DeviceControls.isAutoBrightness(context)
                         },
                     )
-                    QsLabelTile(
-                        palette = palette,
-                        fontFamily = fontFamily,
-                        title = "FAN",
-                        value = Rg477mHardware.fanLabel(fanMode).uppercase(),
-                        active = fanMode > 0,
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            onCycleFan()
-                            fanMode = Rg477mHardware.readFanMode(context)
-                        },
-                    )
-                    QsLabelTile(
-                        palette = palette,
-                        fontFamily = fontFamily,
-                        title = "POWER",
-                        value = Rg477mHardware.cpuLabel(cpuMode).uppercase(),
-                        active = cpuMode >= 2,
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            onCycleCpu()
-                            cpuMode = Rg477mHardware.readCpuMode(context)
-                        },
-                    )
+                    if (hasAnbernic) {
+                        QsLabelTile(
+                            palette = palette,
+                            fontFamily = fontFamily,
+                            title = "FAN",
+                            value = Rg477mHardware.fanLabel(fanMode).uppercase(),
+                            active = fanMode > 0,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                onCycleFan()
+                                fanMode = Rg477mHardware.readFanMode(context)
+                            },
+                        )
+                        QsLabelTile(
+                            palette = palette,
+                            fontFamily = fontFamily,
+                            title = "POWER",
+                            value = Rg477mHardware.cpuLabel(cpuMode).uppercase(),
+                            active = cpuMode >= 2,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                onCycleCpu()
+                                cpuMode = Rg477mHardware.readCpuMode(context)
+                            },
+                        )
+                    } else {
+                        QsLabelTile(
+                            palette = palette,
+                            fontFamily = fontFamily,
+                            title = "HAPTICS",
+                            value = if (hapticsEnabled) "ON" else "OFF",
+                            active = hapticsEnabled,
+                            modifier = Modifier.weight(1f),
+                            onClick = onToggleHaptics,
+                        )
+                        QsLabelTile(
+                            palette = palette,
+                            fontFamily = fontFamily,
+                            title = "AIRPLANE",
+                            value = "OPEN",
+                            active = false,
+                            modifier = Modifier.weight(1f),
+                            onClick = onOpenAirplane,
+                        )
+                    }
                 }
 
                 // Row 3: 4 clean quick actions

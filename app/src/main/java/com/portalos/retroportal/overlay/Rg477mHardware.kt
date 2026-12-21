@@ -142,6 +142,24 @@ object Rg477mHardware {
         }.getOrDefault(false)
     }
 
+    fun deviceDisplayName(): String {
+        val mfg = Build.MANUFACTURER.orEmpty().trim()
+        val model = Build.MODEL.orEmpty().trim()
+        if (model.isEmpty()) return mfg.ifEmpty { "Android Device" }
+        if (mfg.isEmpty() || model.startsWith(mfg, ignoreCase = true)) return model
+        return "${mfg.replaceFirstChar { it.uppercase() }} $model"
+    }
+
+    fun hasAnbernicHardware(context: Context): Boolean {
+        if (Build.MANUFACTURER.equals("anbernic", ignoreCase = true) ||
+            Build.BRAND.equals("anbernic", ignoreCase = true)
+        ) return true
+        return runCatching {
+            Settings.System.getString(context.contentResolver, KEY_CPU_MODE) != null ||
+                Settings.System.getString(context.contentResolver, KEY_FAN_MODE) != null
+        }.getOrDefault(false)
+    }
+
     /**
      * Opens Anbernic's built-in Control Center overlay (signed system app on RG477M)
      * which directly drives the privileged joystick RGB LED / fan HAL.

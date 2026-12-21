@@ -308,9 +308,10 @@ class InGameOverlayService : Service() {
         val hz = Rg477mHardware.readRefreshRateHz(this)
         val ram = Rg477mHardware.readRamUsagePercent(this)
         val temp = Rg477mHardware.readBatteryTempC(this)
-        val cpu = Rg477mHardware.cpuLabel(Rg477mHardware.readCpuMode(this))
+        val hasAnbernic = Rg477mHardware.hasAnbernicHardware(this)
+        val cpuPart = if (hasAnbernic) "  •  ${Rg477mHardware.cpuLabel(Rg477mHardware.readCpuMode(this))}" else ""
         val rec = if (ScreenCaptureHelper.isRecording) "  [REC]" else ""
-        tv.text = "${hz}Hz  •  RAM ${ram}%  •  ${String.format("%.1f", temp)}°C  •  $cpu$rec"
+        tv.text = "${hz}Hz  •  RAM ${ram}%  •  ${String.format("%.1f", temp)}°C$cpuPart$rec"
         tv.setTextColor(if (ScreenCaptureHelper.isRecording) pal.accents[0].toArgb() else pal.text.toArgb())
     }
 
@@ -395,63 +396,63 @@ class InGameOverlayService : Service() {
         }
         buttonsCol.addView(hudBtn, btnLp())
 
-        // Performance Profile (RG477M cpu_mode)
-        val cpuBtn = makeBtn(
-            "POWER: ${Rg477mHardware.cpuLabel(Rg477mHardware.readCpuMode(this))}",
-            surface, textCol, pal.dim.toArgb(), pal.dim.toArgb(), r, tf,
-        ) {}
-        cpuBtn.setOnClickListener {
-            val modes = Rg477mHardware.CPU_MODES
-            val cur = Rg477mHardware.readCpuMode(this)
-            val idx = modes.indexOfFirst { it.first == cur }
-            val next = modes[(idx + 1) % modes.size]
-            if (Rg477mHardware.writeCpuMode(this, next.first)) {
-                cpuBtn.text = "POWER: ${next.second}"
-                toast("Performance: ${next.second}")
-                updateHudText()
-            } else {
-                toast("Grant 'Modify system settings' in Settings")
+        // Anbernic-specific hardware controls (only shown on supported devices)
+        if (Rg477mHardware.hasAnbernicHardware(this)) {
+            val cpuBtn = makeBtn(
+                "POWER: ${Rg477mHardware.cpuLabel(Rg477mHardware.readCpuMode(this))}",
+                surface, textCol, pal.dim.toArgb(), pal.dim.toArgb(), r, tf,
+            ) {}
+            cpuBtn.setOnClickListener {
+                val modes = Rg477mHardware.CPU_MODES
+                val cur = Rg477mHardware.readCpuMode(this)
+                val idx = modes.indexOfFirst { it.first == cur }
+                val next = modes[(idx + 1) % modes.size]
+                if (Rg477mHardware.writeCpuMode(this, next.first)) {
+                    cpuBtn.text = "POWER: ${next.second}"
+                    toast("Performance: ${next.second}")
+                    updateHudText()
+                } else {
+                    toast("Grant 'Modify system settings' in Settings")
+                }
             }
-        }
-        buttonsCol.addView(cpuBtn, btnLp())
+            buttonsCol.addView(cpuBtn, btnLp())
 
-        // Fan Speed (RG477M fan_mode)
-        val fanBtn = makeBtn(
-            "FAN: ${Rg477mHardware.fanLabel(Rg477mHardware.readFanMode(this))}",
-            surface, textCol, pal.dim.toArgb(), pal.dim.toArgb(), r, tf,
-        ) {}
-        fanBtn.setOnClickListener {
-            val modes = Rg477mHardware.FAN_MODES
-            val cur = Rg477mHardware.readFanMode(this)
-            val idx = modes.indexOfFirst { it.first == cur }
-            val next = modes[(idx + 1) % modes.size]
-            if (Rg477mHardware.writeFanMode(this, next.first)) {
-                fanBtn.text = "FAN: ${next.second}"
-                toast("Fan: ${next.second}")
-            } else {
-                toast("Grant 'Modify system settings' in Settings")
+            val fanBtn = makeBtn(
+                "FAN: ${Rg477mHardware.fanLabel(Rg477mHardware.readFanMode(this))}",
+                surface, textCol, pal.dim.toArgb(), pal.dim.toArgb(), r, tf,
+            ) {}
+            fanBtn.setOnClickListener {
+                val modes = Rg477mHardware.FAN_MODES
+                val cur = Rg477mHardware.readFanMode(this)
+                val idx = modes.indexOfFirst { it.first == cur }
+                val next = modes[(idx + 1) % modes.size]
+                if (Rg477mHardware.writeFanMode(this, next.first)) {
+                    fanBtn.text = "FAN: ${next.second}"
+                    toast("Fan: ${next.second}")
+                } else {
+                    toast("Grant 'Modify system settings' in Settings")
+                }
             }
-        }
-        buttonsCol.addView(fanBtn, btnLp())
+            buttonsCol.addView(fanBtn, btnLp())
 
-        // Scaling Mode
-        val scaleBtn = makeBtn(
-            "SCALE: ${Rg477mHardware.readScalingMode(this)}",
-            surface, textCol, pal.dim.toArgb(), pal.dim.toArgb(), r, tf,
-        ) {}
-        scaleBtn.setOnClickListener {
-            val modes = Rg477mHardware.SCALING_MODES
-            val cur = Rg477mHardware.readScalingMode(this)
-            val idx = modes.indexOf(cur)
-            val next = modes[(idx + 1) % modes.size]
-            if (Rg477mHardware.writeScalingMode(this, next)) {
-                scaleBtn.text = "SCALE: $next"
-                toast("Scaling: $next")
-            } else {
-                toast("Grant 'Modify system settings' in Settings")
+            val scaleBtn = makeBtn(
+                "SCALE: ${Rg477mHardware.readScalingMode(this)}",
+                surface, textCol, pal.dim.toArgb(), pal.dim.toArgb(), r, tf,
+            ) {}
+            scaleBtn.setOnClickListener {
+                val modes = Rg477mHardware.SCALING_MODES
+                val cur = Rg477mHardware.readScalingMode(this)
+                val idx = modes.indexOf(cur)
+                val next = modes[(idx + 1) % modes.size]
+                if (Rg477mHardware.writeScalingMode(this, next)) {
+                    scaleBtn.text = "SCALE: $next"
+                    toast("Scaling: $next")
+                } else {
+                    toast("Grant 'Modify system settings' in Settings")
+                }
             }
+            buttonsCol.addView(scaleBtn, btnLp())
         }
-        buttonsCol.addView(scaleBtn, btnLp())
 
         // RGB control only shown when device is rooted
         if (Rg477mHardware.isDeviceRooted()) {
