@@ -263,30 +263,33 @@ fun PortalRetroScreen(
         }
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // iiSU-inspired Top Pill Header with PortalRetro branding
+            // iiSU-inspired Top Pill Header sized cleanly for 4:3 handhelds (731dp wide)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 22.dp, vertical = 12.dp),
+                    .padding(horizontal = 18.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(12.dp)
-                            .clip(RoundedCornerShape(if (palette.pixel) 0.dp else 4.dp))
+                            .size(11.dp)
+                            .clip(RoundedCornerShape(if (palette.pixel) 0.dp else 3.dp))
                             .background(palette.accents[3])
                     )
                     Text(
-                        text = "PORTAL RETRO",
+                        text = "PORTAL",
                         color = palette.text,
                         fontFamily = fontFamily,
-                        fontSize = 18.sp,
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.2.sp,
+                        letterSpacing = 1.sp,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
                 Spacer(Modifier.weight(1f))
@@ -295,11 +298,12 @@ fun PortalRetroScreen(
                         .clip(RoundedCornerShape(pillRadius))
                         .background(palette.surface.copy(alpha = 0.85f))
                         .border(1.dp, palette.dim.copy(alpha = 0.22f), RoundedCornerShape(pillRadius))
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     PortalTab.entries.forEach { tab ->
                         val selected = tab == activeTab
+                        val shortLabel = if (tab == PortalTab.COLLECTIONS) "Lists" else tab.label
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(pillRadius))
@@ -310,30 +314,21 @@ fun PortalRetroScreen(
                                     selectedSystem = null
                                     systemSection = null
                                 }
-                                .padding(horizontal = 13.dp, vertical = 6.dp)
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
                         ) {
                             Text(
-                                text = tab.label,
+                                text = shortLabel,
                                 color = if (selected) palette.onAccent else palette.sub,
                                 fontFamily = fontFamily,
                                 fontSize = 12.sp,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         }
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    HeaderPill(palette, fontFamily, pillRadius, "Search") {
-                        tick()
-                        showGlobalSearch = true
-                    }
-                    HeaderPill(palette, fontFamily, pillRadius, "Random", onClick = launchRandomGame)
-                }
-                Spacer(Modifier.width(12.dp))
                 StatusIndicators(palette, deviceStatus, clockText, fontFamily)
             }
 
@@ -513,8 +508,8 @@ fun PortalRetroScreen(
                 if (activeTab == PortalTab.GAMES && selectedSystem != null) {
                     HintPill(palette, fontFamily, yBtn, "Sort")
                 }
-                HintPill(palette, fontFamily, "SELECT", "Search")
-                HintPill(palette, fontFamily, "R2", "Random")
+                HintPill(palette, fontFamily, "SELECT", "Search", onClick = { tick(); showGlobalSearch = true })
+                HintPill(palette, fontFamily, "R2", "Random", onClick = launchRandomGame)
                 HintPill(palette, fontFamily, backBtn, "Back")
                 Spacer(Modifier.weight(1f))
                 if (!statusMessage.isNullOrBlank()) {
@@ -616,8 +611,13 @@ private fun HintPill(
     fontFamily: FontFamily,
     keyLabel: String,
     action: String,
+    onClick: (() -> Unit)? = null,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        modifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier,
+    ) {
         Box(
             modifier = Modifier
                 .clip(RoundedCornerShape(if (palette.pixel) 0.dp else 5.dp))
@@ -638,14 +638,31 @@ private fun StatusIndicators(
     clockText: String,
     fontFamily: FontFamily,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-        Text(clockText, color = palette.text, fontFamily = fontFamily, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+    val pillRadius = if (palette.pixel) 0.dp else 999.dp
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(pillRadius))
+            .background(palette.surface.copy(alpha = 0.9f))
+            .border(1.dp, palette.dim.copy(alpha = 0.25f), RoundedCornerShape(pillRadius))
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            clockText,
+            color = palette.text,
+            fontFamily = fontFamily,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+        )
         if (status.wifiBars >= 0) {
-            Canvas(modifier = Modifier.size(width = 20.dp, height = 14.dp)) {
-                val bw = 3.2.dp.toPx()
-                val gap = 1.8.dp.toPx()
+            Canvas(modifier = Modifier.size(width = 18.dp, height = 13.dp)) {
+                val bw = 3.dp.toPx()
+                val gap = 1.6.dp.toPx()
                 for (i in 0 until 4) {
-                    val h = (3.5f + i * 3.1f).dp.toPx()
+                    val h = (3.5f + i * 2.9f).dp.toPx()
                     val on = i < status.wifiBars
                     drawRect(
                         color = if (on) palette.text else palette.dim.copy(alpha = 0.4f),
@@ -654,8 +671,8 @@ private fun StatusIndicators(
                     )
                 }
                 if (status.wifiBars == 0) {
-                    drawLine(palette.accents[0], Offset(2f, 2f), Offset(size.width - 2f, size.height - 2f), strokeWidth = 2.dp.toPx())
-                    drawLine(palette.accents[0], Offset(size.width - 2f, 2f), Offset(2f, size.height - 2f), strokeWidth = 2.dp.toPx())
+                    drawLine(palette.accents[0], Offset(1f, 1f), Offset(size.width - 1f, size.height - 1f), strokeWidth = 1.8.dp.toPx())
+                    drawLine(palette.accents[0], Offset(size.width - 1f, 1f), Offset(1f, size.height - 1f), strokeWidth = 1.8.dp.toPx())
                 }
             }
         }
@@ -666,20 +683,35 @@ private fun StatusIndicators(
             else -> palette.text
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Box(
-                modifier = Modifier
-                    .size(width = 26.dp, height = 12.dp)
-                    .border(1.5.dp, palette.text, RoundedCornerShape(if (palette.pixel) 0.dp else 3.dp))
-                    .padding(2.dp)
-            ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth((status.batteryPercent.coerceIn(0, 100)) / 100f)
-                        .background(batColor)
+                        .size(width = 24.dp, height = 12.dp)
+                        .border(1.5.dp, palette.text, RoundedCornerShape(if (palette.pixel) 0.dp else 3.dp))
+                        .padding(2.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth((status.batteryPercent.coerceIn(0, 100)) / 100f)
+                            .background(batColor)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(width = 2.5.dp, height = 6.dp)
+                        .background(palette.text)
                 )
             }
-            Text("${status.batteryPercent}%", color = if (status.charging) good else palette.text, fontFamily = fontFamily, fontSize = 12.sp)
+            Text(
+                "${status.batteryPercent}%",
+                color = if (status.charging) good else palette.text,
+                fontFamily = fontFamily,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
+            )
         }
     }
 }
