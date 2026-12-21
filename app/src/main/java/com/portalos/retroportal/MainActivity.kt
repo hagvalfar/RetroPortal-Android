@@ -51,6 +51,7 @@ import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private val prefs by lazy { getSharedPreferences("retroportal", MODE_PRIVATE) }
+    private val secretPrefs by lazy { getSharedPreferences("retroportal_secrets", MODE_PRIVATE) }
     private lateinit var bgmPlayer: BgmPlayer
     private var globalKeyHandler: ((KeyEvent) -> Boolean)? = null
 
@@ -83,6 +84,7 @@ class MainActivity : ComponentActivity() {
     private var emulatorOverrides = mutableStateOf<Map<String, String>>(emptyMap())
     private var availableEmulators = mutableStateOf<Map<String, List<Pair<String, String>>>>(emptyMap())
     private var deviceStatus = mutableStateOf(DeviceStatus())
+    private var storageRootsCount = mutableIntStateOf(0)
     private var scanning = mutableStateOf(false)
     private var statusMessage = mutableStateOf<String?>(null)
     private var activeTheme = mutableStateOf(PortalThemes.all.first())
@@ -212,7 +214,15 @@ class MainActivity : ComponentActivity() {
         playCounts.value = loadPlayCounts()
         collections.value = loadCollections()
         raUsername.value = prefs.getString("ra_user", "") ?: ""
-        raApiKey.value = prefs.getString("ra_key", "") ?: ""
+        // Migrate legacy RA API key out of the backed-up prefs file into the backup-excluded file.
+        val legacyKey = prefs.getString("ra_key", null)
+        if (!legacyKey.isNullOrBlank()) {
+            secretPrefs.edit().putString("ra_key", legacyKey).apply()
+            prefs.edit().remove("ra_key").apply()
+            raApiKey.value = legacyKey
+        } else {
+            raApiKey.value = secretPrefs.getString("ra_key", "") ?: ""
+        }
 
         val emuMap = mutableMapOf<String, String>()
         for (spec in RetroSystems.all) {
@@ -306,7 +316,8 @@ class MainActivity : ComponentActivity() {
                 onSaveRaCredentials = { user, key ->
                     raUsername.value = user.trim()
                     raApiKey.value = key.trim()
-                    prefs.edit().putString("ra_user", raUsername.value).putString("ra_key", raApiKey.value).apply()
+                    prefs.edit().putString("ra_user", raUsername.value).remove("ra_key").apply()
+                    secretPrefs.edit().putString("ra_key", raApiKey.value).apply()
                     refreshRetroAchievements()
                 },
                 onRefreshRa = { refreshRetroAchievements() },
@@ -353,7 +364,7 @@ class MainActivity : ComponentActivity() {
                 bgmVolume = bgmVolume.intValue,
                 launchJingle = launchJingle.value,
                 romRootLabel = romTreeUri.value?.lastPathSegment,
-                storageRootsCount = RomScanner.discoverStorageRoots(this).size,
+                storageRootsCount = storageRootsCount.intValue,
                 deviceWideScan = deviceWideScan.value,
                 allFilesGranted = allFilesGranted.value,
                 scanning = scanning.value,
@@ -796,14 +807,21 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refreshEmulators() {
-        val map = mutableMapOf<String, List<Pair<String, String>>>()
-        val standalone = mutableSetOf<String>()
-        for (spec in RetroSystems.all) {
-            map[spec.id] = AppLauncher.availableEmulatorsFor(this, spec)
-            if (AppLauncher.isAnyStandaloneInstalled(this, spec)) standalone.add(spec.id)
+        lifecycleScope.launch {
+            val (map, standalone, rootsCount) = withContext(Dispatchers.IO) {
+                val emuMap = mutableMapOf<String, List<Pair<String, String>>>()
+                val standaloneSet = mutableSetOf<String>()
+                for (spec in RetroSystems.all) {
+                    emuMap[spec.id] = AppLauncher.availableEmulatorsFor(this@MainActivity, spec)
+                    if (AppLauncher.isAnyStandaloneInstalled(this@MainActivity, spec)) standaloneSet.add(spec.id)
+                }
+                val roots = RomScanner.discoverStorageRoots(this@MainActivity).size
+                Triple(emuMap, standaloneSet, roots)
+            }
+            availableEmulators.value = map
+            installedStandaloneIds.value = standalone
+            storageRootsCount.intValue = rootsCount
         }
-        availableEmulators.value = map
-        installedStandaloneIds.value = standalone
     }
 
     private fun hasAllFilesAccess(): Boolean =

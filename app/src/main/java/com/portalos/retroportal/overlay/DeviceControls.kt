@@ -4,7 +4,11 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.wifi.WifiInfo
 import android.net.wifi.WifiManager
+import android.os.Build
 import android.provider.Settings
 
 /**
@@ -15,11 +19,23 @@ object DeviceControls {
     fun readWifiLabel(context: Context): String = runCatching {
         val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
         if (!wm.isWifiEnabled) return "Off"
-        @Suppress("DEPRECATION")
-        val raw = wm.connectionInfo?.ssid?.trim('"').orEmpty()
+
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val activeNet = cm?.activeNetwork
+        val caps = if (activeNet != null) cm.getNetworkCapabilities(activeNet) else null
+        val wifiConnected = caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+
+        val ssid = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            (caps?.transportInfo as? WifiInfo)?.ssid
+        } else {
+            @Suppress("DEPRECATION")
+            wm.connectionInfo?.ssid
+        }?.trim('"').orEmpty()
+
         when {
-            raw.isBlank() || raw.equals("<unknown ssid>", ignoreCase = true) -> "On"
-            else -> raw
+            ssid.isNotBlank() && !ssid.equals("<unknown ssid>", ignoreCase = true) -> ssid
+            wifiConnected -> "Connected"
+            else -> "No network"
         }
     }.getOrDefault("Wi-Fi")
 

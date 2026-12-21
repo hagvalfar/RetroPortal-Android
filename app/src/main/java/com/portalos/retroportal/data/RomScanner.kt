@@ -3,7 +3,7 @@ package com.portalos.retroportal.data
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
-import androidx.documentfile.provider.DocumentFile
+import android.provider.DocumentsContract
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -63,14 +63,18 @@ object RomScanner {
 
     suspend fun scanRoot(context: Context, treeUri: Uri): Map<String, List<RetroGame>> =
         withContext(Dispatchers.IO) {
-            val root = DocumentFile.fromTreeUri(context, treeUri) ?: return@withContext emptyMap()
+            val rootDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull()
+                ?: return@withContext emptyMap()
+            val topChildren = querySafChildren(context, treeUri, rootDocId)
             val results = mutableMapOf<String, MutableList<RetroGame>>()
 
             for (spec in RetroSystems.all) {
                 val games = mutableListOf<RetroGame>()
                 for (folderName in spec.folders) {
-                    val sysDir = findChildIgnoreCase(root, folderName) ?: continue
-                    scanSafDir(sysDir, spec, depth = 0, out = games)
+                    val sysDir = topChildren.firstOrNull {
+                        it.isDir && it.name.equals(folderName, ignoreCase = true)
+                    } ?: continue
+                    scanSafDirFast(context, treeUri, sysDir.docId, spec, depth = 0, out = games)
                 }
                 if (games.isNotEmpty()) {
                     // Folder aliases of one system (e.g. "GB" and "gb") can resolve to the same
@@ -219,32 +223,60 @@ object RomScanner {
         }
     }
 
-    private fun findChildIgnoreCase(parent: DocumentFile, name: String): DocumentFile? =
-        parent.listFiles().firstOrNull { it.isDirectory && it.name.equals(name, ignoreCase = true) }
+    private data class SafEntry(val docId: String, val name: String, val isDir: Boolean)
 
-    private fun scanSafDir(
-        dir: DocumentFile,
+    private val safProjection = arrayOf(
+        DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+        DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+        DocumentsContract.Document.COLUMN_MIME_TYPE,
+    )
+
+    private fun querySafChildren(context: Context, treeUri: Uri, parentDocId: String): List<SafEntry> {
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+        val out = mutableListOf<SafEntry>()
+        runCatching {
+            context.contentResolver.query(childrenUri, safProjection, null, null, null)?.use { cursor ->
+                val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                while (cursor.moveToNext()) {
+                    val docId = if (idIdx >= 0) cursor.getString(idIdx) else null
+                    val name = if (nameIdx >= 0) cursor.getString(nameIdx) else null
+                    val mime = if (mimeIdx >= 0) cursor.getString(mimeIdx) else null
+                    if (docId.isNullOrEmpty() || name.isNullOrEmpty()) continue
+                    out.add(SafEntry(docId, name, mime == DocumentsContract.Document.MIME_TYPE_DIR))
+                }
+            }
+        }
+        return out
+    }
+
+    private fun scanSafDirFast(
+        context: Context,
+        treeUri: Uri,
+        parentDocId: String,
         spec: RetroSystemSpec,
         depth: Int,
         out: MutableList<RetroGame>,
     ) {
-        for (entry in dir.listFiles()) {
-            val name = entry.name ?: continue
+        for (entry in querySafChildren(context, treeUri, parentDocId)) {
+            val name = entry.name
             if (name.startsWith(".")) continue
-            if (entry.isDirectory) {
+            if (entry.isDir) {
                 if (depth < RetroSystems.MAX_ROM_DEPTH && name.lowercase() !in RetroSystems.skippedDirs) {
-                    scanSafDir(entry, spec, depth + 1, out)
+                    scanSafDirFast(context, treeUri, entry.docId, spec, depth + 1, out)
                 }
-            } else if (entry.isFile) {
+            } else {
                 val dot = name.lastIndexOf('.')
                 val ext = if (dot >= 0) name.substring(dot).lowercase() else ""
                 if (ext in spec.extensions) {
                     val stem = if (dot > 0) name.substring(0, dot) else name
+                    val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, entry.docId)
                     out.add(
                         RetroGame(
                             title = cleanTitle(stem),
                             systemId = spec.id,
-                            uri = entry.uri,
+                            uri = docUri,
                             fileName = name,
                         )
                     )

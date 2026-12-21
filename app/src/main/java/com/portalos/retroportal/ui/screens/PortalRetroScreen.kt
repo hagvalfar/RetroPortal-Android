@@ -73,6 +73,7 @@ import com.portalos.retroportal.data.RetroSystemSpec
 import com.portalos.retroportal.data.RetroSystems
 import com.portalos.retroportal.overlay.DeviceControls
 import com.portalos.retroportal.overlay.Rg477mHardware
+import com.portalos.retroportal.ui.CoverBitmapCache
 import com.portalos.retroportal.ui.theme.PixelFontFamily
 import com.portalos.retroportal.ui.theme.PortalThemePalette
 import com.portalos.retroportal.ui.theme.PortalThemes
@@ -3043,12 +3044,8 @@ private fun GameTileCard(
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused) 1.035f else 1f, tween(100), label = "tileScale")
     val shape = RoundedCornerShape(palette.radiusDp.dp)
-    val coverBitmap by produceState<Bitmap?>(initialValue = null, key1 = coverPath) {
-        value = if (coverPath != null) {
-            withContext(Dispatchers.IO) {
-                runCatching { BitmapFactory.decodeFile(coverPath) }.getOrNull()
-            }
-        } else null
+    val coverBitmap by produceState<Bitmap?>(initialValue = CoverBitmapCache.get(coverPath, 256), key1 = coverPath) {
+        value = CoverBitmapCache.load(coverPath, 256)
     }
     Column(
         modifier = Modifier
@@ -3126,12 +3123,8 @@ private fun RetroListRow(
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused) 1.018f else 1f, tween(100), label = "rowScale")
     val shape = RoundedCornerShape(palette.radiusDp.dp)
-    val coverBitmap by produceState<Bitmap?>(initialValue = null, key1 = coverPath) {
-        value = if (coverPath != null) {
-            withContext(Dispatchers.IO) {
-                runCatching { BitmapFactory.decodeFile(coverPath) }.getOrNull()
-            }
-        } else null
+    val coverBitmap by produceState<Bitmap?>(initialValue = CoverBitmapCache.get(coverPath, 128), key1 = coverPath) {
+        value = CoverBitmapCache.load(coverPath, 128)
     }
     Row(
         modifier = Modifier
@@ -3187,16 +3180,36 @@ private fun GlobalSearchOverlay(
     onPickApp: (InstalledApp) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
+    var debouncedQuery by remember { mutableStateOf("") }
+    LaunchedEffect(query) {
+        if (query.isBlank()) {
+            debouncedQuery = ""
+        } else {
+            delay(120L)
+            debouncedQuery = query
+        }
+    }
     val searchFieldFocus = remember { FocusRequester() }
-    val q = query.trim().lowercase()
+    val q = debouncedQuery.trim().lowercase()
 
-    val gameHits = remember(q, gamesBySystem) {
+    // Pre-index games once per library change instead of flattening on every keystroke.
+    val searchIndex = remember(gamesBySystem) {
+        val specById = RetroSystems.all.associateBy { it.id }
+        gamesBySystem.entries.flatMap { (sysId, list) ->
+            val spec = specById[sysId] ?: return@flatMap emptyList()
+            list.map { game ->
+                Triple(spec, game, "${game.title.lowercase()} ${game.fileName.lowercase()}")
+            }
+        }
+    }
+
+    val gameHits = remember(q, searchIndex) {
         if (q.isEmpty()) emptyList()
-        else gamesBySystem.entries.flatMap { (sysId, list) ->
-            val spec = RetroSystems.all.firstOrNull { it.id == sysId } ?: return@flatMap emptyList()
-            list.filter { it.title.lowercase().contains(q) || it.fileName.lowercase().contains(q) }
-                .map { spec to it }
-        }.take(24)
+        else searchIndex.asSequence()
+            .filter { (_, _, haystack) -> haystack.contains(q) }
+            .take(24)
+            .map { (spec, game, _) -> spec to game }
+            .toList()
     }
     val appHits = remember(q, installedApps) {
         if (q.isEmpty()) emptyList()
@@ -3291,10 +3304,8 @@ private fun GameDetailOverlay(
     onToggleFavorite: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val coverBitmap by produceState<Bitmap?>(initialValue = null, key1 = coverPath) {
-        value = if (coverPath != null) {
-            withContext(Dispatchers.IO) { runCatching { BitmapFactory.decodeFile(coverPath) }.getOrNull() }
-        } else null
+    val coverBitmap by produceState<Bitmap?>(initialValue = CoverBitmapCache.get(coverPath, 512), key1 = coverPath) {
+        value = CoverBitmapCache.load(coverPath, 512)
     }
     val playFocus = remember { FocusRequester() }
     Box(

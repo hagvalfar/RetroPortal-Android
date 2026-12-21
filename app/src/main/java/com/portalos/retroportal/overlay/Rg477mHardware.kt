@@ -161,14 +161,23 @@ object Rg477mHardware {
         return "${mfg.replaceFirstChar { it.uppercase() }} $model"
     }
 
+    @Volatile
+    private var cachedHasAnbernic: Boolean? = null
+
     fun hasAnbernicHardware(context: Context): Boolean {
-        if (Build.MANUFACTURER.equals("anbernic", ignoreCase = true) ||
+        cachedHasAnbernic?.let { return it }
+        val result = if (Build.MANUFACTURER.equals("anbernic", ignoreCase = true) ||
             Build.BRAND.equals("anbernic", ignoreCase = true)
-        ) return true
-        return runCatching {
-            Settings.System.getString(context.contentResolver, KEY_CPU_MODE) != null ||
-                Settings.System.getString(context.contentResolver, KEY_FAN_MODE) != null
-        }.getOrDefault(false)
+        ) {
+            true
+        } else {
+            runCatching {
+                Settings.System.getString(context.contentResolver, KEY_CPU_MODE) != null ||
+                    Settings.System.getString(context.contentResolver, KEY_FAN_MODE) != null
+            }.getOrDefault(false)
+        }
+        cachedHasAnbernic = result
+        return result
     }
 
     /**
