@@ -453,15 +453,17 @@ class InGameOverlayService : Service() {
         }
         buttonsCol.addView(scaleBtn, btnLp())
 
-        // Native Anbernic Panel (guarantees hardware RGB LED / fan control)
-        val rgbNativeBtn = makeBtn(
-            "RGB / ANBERNIC PANEL",
-            surfaceSel, textCol, pal.accents[1].toArgb(), pal.accents[1].toArgb(), r, tf,
-        ) {
-            hidePanel()
-            Rg477mHardware.openAnbernicControlCenter(this)
+        // RGB control only shown when device is rooted
+        if (Rg477mHardware.isDeviceRooted()) {
+            val rgbNativeBtn = makeBtn(
+                "RGB / LED CONTROL",
+                surfaceSel, textCol, pal.accents[1].toArgb(), pal.accents[1].toArgb(), r, tf,
+            ) {
+                hidePanel()
+                Rg477mHardware.openAnbernicControlCenter(this)
+            }
+            buttonsCol.addView(rgbNativeBtn, btnLp())
         }
-        buttonsCol.addView(rgbNativeBtn, btnLp())
 
         // Save State / Load State (RetroArch UDP)
         val stateRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }

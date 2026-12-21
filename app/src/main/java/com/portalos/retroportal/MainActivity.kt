@@ -111,6 +111,7 @@ class MainActivity : ComponentActivity() {
     private var rgbEnabled = mutableStateOf(true)
     private var rgbEffect = mutableIntStateOf(3)
     private var rgbBrightness = mutableIntStateOf(50)
+    private var hasRoot = mutableStateOf(false)
 
     private val requestScreenCapture =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
@@ -195,6 +196,10 @@ class MainActivity : ComponentActivity() {
         canDrawOverlays.value = Settings.canDrawOverlays(this)
         canWriteSysSettings.value = Rg477mHardware.canWriteSettings(this)
         hasCapturePerm.value = ScreenCaptureHelper.hasPermission()
+        hasRoot.value = Rg477mHardware.isDeviceRooted()
+        if (hasRoot.value) {
+            statusMessage.value = "Root detected — RGB control enabled in Settings & Control Center"
+        }
         rgbEnabled.value = Rg477mHardware.readRgbEnabled(this)
         rgbEffect.intValue = Rg477mHardware.readRgbEffect(this)
         rgbBrightness.intValue = Rg477mHardware.readRgbBrightness(this)
@@ -593,6 +598,7 @@ class MainActivity : ComponentActivity() {
                         InGameOverlayService.togglePanel(this)
                     }
                 },
+                hasRoot = hasRoot.value,
                 rgbEnabled = rgbEnabled.value,
                 rgbEffect = rgbEffect.intValue,
                 rgbBrightness = rgbBrightness.intValue,
@@ -701,6 +707,10 @@ class MainActivity : ComponentActivity() {
         canDrawOverlays.value = Settings.canDrawOverlays(this)
         canWriteSysSettings.value = Rg477mHardware.canWriteSettings(this)
         hasCapturePerm.value = ScreenCaptureHelper.hasPermission()
+        hasRoot.value = Rg477mHardware.isDeviceRooted()
+        if (hasRoot.value) {
+            statusMessage.value = "Root detected — RGB control enabled in Settings & Control Center"
+        }
         rgbEnabled.value = Rg477mHardware.readRgbEnabled(this)
         rgbEffect.intValue = Rg477mHardware.readRgbEffect(this)
         rgbBrightness.intValue = Rg477mHardware.readRgbBrightness(this)

@@ -32,6 +32,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -208,6 +210,7 @@ fun PortalRetroScreen(
     onToggleOverlayHudDefault: () -> Unit,
     onRequestScreenCapture: () -> Unit,
     onTestOpenOverlay: () -> Unit,
+    hasRoot: Boolean,
     rgbEnabled: Boolean,
     rgbEffect: Int,
     rgbBrightness: Int,
@@ -230,6 +233,13 @@ fun PortalRetroScreen(
     var showGlobalSearch by remember { mutableStateOf(false) }
     var showQuickSettings by remember { mutableStateOf(false) }
     var detailGame by remember { mutableStateOf<Pair<RetroSystemSpec, RetroGame>?>(null) }
+    val rootFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(showQuickSettings, showGlobalSearch, detailGame, activeTab) {
+        if (!showQuickSettings && !showGlobalSearch && detailGame == null) {
+            delay(40L)
+            runCatching { rootFocusRequester.requestFocus() }
+        }
+    }
     val haptics = LocalHapticFeedback.current
     val tick: () -> Unit = {
         if (hapticsEnabled) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -286,6 +296,8 @@ fun PortalRetroScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(palette.bgTop, palette.bgBottom)))
+            .focusRequester(rootFocusRequester)
+            .focusable()
             .onPreviewKeyEvent { ev ->
                 if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (ev.key) {
@@ -605,6 +617,7 @@ fun PortalRetroScreen(
                         onToggleOverlayHudDefault = onToggleOverlayHudDefault,
                         onRequestScreenCapture = onRequestScreenCapture,
                         onTestOpenOverlay = onTestOpenOverlay,
+                        hasRoot = hasRoot,
                         rgbEnabled = rgbEnabled,
                         rgbEffect = rgbEffect,
                         rgbBrightness = rgbBrightness,
@@ -686,6 +699,7 @@ fun PortalRetroScreen(
             QuickSettingsOverlay(
                 palette = effPalette,
                 fontFamily = fontFamily,
+                hasRoot = hasRoot,
                 rgbEnabled = rgbEnabled,
                 rgbEffect = rgbEffect,
                 hapticsEnabled = hapticsEnabled,
@@ -1956,6 +1970,7 @@ private fun SystemTab(
     onToggleOverlayHudDefault: () -> Unit,
     onRequestScreenCapture: () -> Unit,
     onTestOpenOverlay: () -> Unit,
+    hasRoot: Boolean,
     rgbEnabled: Boolean,
     rgbEffect: Int,
     rgbBrightness: Int,
@@ -1984,12 +1999,15 @@ private fun SystemTab(
     onScrapeCovers: () -> Unit,
 ) {
     if (section == null) {
+        val visibleSections = remember(hasRoot) {
+            SystemSection.entries.filter { it != SystemSection.RGB || hasRoot }
+        }
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            items(SystemSection.entries) { sec ->
+            items(visibleSections) { sec ->
                 val dynamicSub = when (sec) {
                     SystemSection.HOME_LAYOUT -> "Layout: ${homeLayout.replaceFirstChar { it.uppercase() }}"
                     SystemSection.THEME_STORE -> "${PortalThemes.store.size} store packs • ${installedStoreThemes.size} installed"
@@ -3805,6 +3823,7 @@ private fun SetupWizardOverlay(
 private fun QuickSettingsOverlay(
     palette: PortalThemePalette,
     fontFamily: FontFamily,
+    hasRoot: Boolean,
     rgbEnabled: Boolean,
     rgbEffect: Int,
     hapticsEnabled: Boolean,
@@ -3923,18 +3942,17 @@ private fun QuickSettingsOverlay(
                         modifier = Modifier.weight(1f),
                         onClick = onOpenBluetooth,
                     )
-                    QsWideTile(
-                        palette = palette,
-                        fontFamily = fontFamily,
-                        badge = "RGB",
-                        label = "Anbernic Panel",
-                        active = rgbEnabled,
-                        modifier = Modifier.weight(1.15f),
-                        onClick = {
-                            onDismiss()
-                            Rg477mHardware.openAnbernicControlCenter(context)
-                        },
-                    )
+                    if (hasRoot) {
+                        QsWideTile(
+                            palette = palette,
+                            fontFamily = fontFamily,
+                            badge = "RGB",
+                            label = if (rgbEnabled) "RGB On" else "Off",
+                            active = rgbEnabled,
+                            modifier = Modifier.weight(1f),
+                            onClick = onToggleRgb,
+                        )
+                    }
                 }
 
                 // Row 2: 4 clean labeled hardware toggles

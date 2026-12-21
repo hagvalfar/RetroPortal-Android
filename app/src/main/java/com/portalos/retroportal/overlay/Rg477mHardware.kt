@@ -122,6 +122,27 @@ object Rg477mHardware {
     }
 
     /**
+     * Checks if root (su) is available on this device.
+     * Direct hardware RGB LED control is only exposed when rooted.
+     */
+    fun isDeviceRooted(): Boolean {
+        val paths = listOf(
+            "/system/bin/su",
+            "/system/xbin/su",
+            "/sbin/su",
+            "/system/app/Superuser.apk",
+            "/data/local/bin/su",
+            "/data/local/xbin/su",
+        )
+        if (paths.any { java.io.File(it).exists() }) return true
+        return runCatching {
+            val proc = Runtime.getRuntime().exec(arrayOf("which", "su"))
+            val out = proc.inputStream.bufferedReader().readText().trim()
+            proc.waitFor() == 0 && out.isNotEmpty()
+        }.getOrDefault(false)
+    }
+
+    /**
      * Opens Anbernic's built-in Control Center overlay (signed system app on RG477M)
      * which directly drives the privileged joystick RGB LED / fan HAL.
      */
