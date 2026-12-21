@@ -2,6 +2,7 @@ package com.portalos.retroportal.data
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -35,6 +36,7 @@ data class InstalledApp(
     val label: String,
     val packageName: String,
     val icon: Bitmap? = null,
+    val isGame: Boolean = false,
 )
 
 /**
@@ -107,10 +109,19 @@ object AppLauncher {
                 val comp = "$pkg/${ri.activityInfo.name}"
                 val customIcon = iconPack?.loadIconFor(comp, pkg)
                 val icon = customIcon ?: drawableToBitmap(ri.loadIcon(pm))
+                val appInfo = ri.activityInfo.applicationInfo
+                val isEmulatorPkg = RetroSystems.all.any { pkg in it.standalonePackages } ||
+                    pkg == "com.retroarch" || pkg == "com.retroarch.aarch64"
+                @Suppress("DEPRECATION")
+                val isAndroidGame = !isEmulatorPkg && (
+                    appInfo.category == ApplicationInfo.CATEGORY_GAME ||
+                        (appInfo.flags and ApplicationInfo.FLAG_IS_GAME) != 0
+                )
                 InstalledApp(
                     label = ri.loadLabel(pm).toString(),
                     packageName = pkg,
                     icon = icon,
+                    isGame = isAndroidGame,
                 )
             }
             .distinctBy { it.packageName }

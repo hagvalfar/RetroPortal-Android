@@ -335,6 +335,11 @@ class MainActivity : ComponentActivity() {
                     prefs.edit().putStringSet("hidden_systems", next).apply()
                     statusMessage.value = if (removed) "Shown: $sysId" else "Hidden: $sysId"
                 },
+                onUnhideAllSystems = {
+                    hiddenSystems.value = emptySet()
+                    prefs.edit().putStringSet("hidden_systems", emptySet()).apply()
+                    statusMessage.value = "All hidden systems restored"
+                },
                 onOpenSystemApp = { spec ->
                     val preferred = emulatorOverrides.value[spec.id]
                     val pkg = listOfNotNull(preferred).firstOrNull { packageManager.getLaunchIntentForPackage(it) != null }

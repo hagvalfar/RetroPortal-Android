@@ -154,6 +154,7 @@ fun PortalRetroScreen(
     onToggleFavorite: (RetroGame) -> Unit,
     onToggleAutoHideEmpty: () -> Unit,
     onToggleHideSystem: (String) -> Unit,
+    onUnhideAllSystems: () -> Unit,
     onOpenSystemApp: (RetroSystemSpec) -> Unit,
     onLaunchGame: (RetroSystemSpec, RetroGame) -> Unit,
     onLaunchApp: (InstalledApp) -> Unit,
@@ -183,6 +184,7 @@ fun PortalRetroScreen(
 ) {
     var activeTab by remember { mutableStateOf(PortalTab.HOME) }
     var selectedSystem by remember { mutableStateOf<RetroSystemSpec?>(null) }
+    var showAndroidGames by remember { mutableStateOf(false) }
     var selectedCollection by remember { mutableStateOf<String?>(null) }
     var systemSection by remember { mutableStateOf<SystemSection?>(null) }
     var showGlobalSearch by remember { mutableStateOf(false) }
@@ -211,6 +213,7 @@ fun PortalRetroScreen(
             showGlobalSearch -> showGlobalSearch = false
             systemSection != null -> systemSection = null
             selectedSystem != null -> selectedSystem = null
+            showAndroidGames -> showAndroidGames = false
             activeTab != PortalTab.HOME -> activeTab = PortalTab.HOME
             else -> Unit // Keep launcher open on root screen
         }
@@ -410,6 +413,12 @@ fun PortalRetroScreen(
                         gameGridView = gameGridView,
                         onToggleGameView = onToggleGameView,
                         gamesBySystem = gamesBySystem,
+                        installedApps = installedApps,
+                        pinnedHomeKeys = pinnedHomeKeys,
+                        showAndroidGames = showAndroidGames,
+                        onShowAndroidGames = { tick(); showAndroidGames = it },
+                        onLaunchApp = { app -> tick(); onLaunchApp(app) },
+                        onTogglePinApp = { app -> tick(); onTogglePinHome("app:${app.packageName}") },
                         coverPaths = coverPaths,
                         favorites = favorites,
                         hiddenSystems = hiddenSystems,
@@ -418,6 +427,7 @@ fun PortalRetroScreen(
                         selectedSystem = selectedSystem,
                         onSelectSystem = { tick(); selectedSystem = it },
                         onToggleHideSystem = { tick(); onToggleHideSystem(it) },
+                        onUnhideAllSystems = { tick(); onUnhideAllSystems() },
                         onOpenSystemApp = { tick(); onOpenSystemApp(it) },
                         onToggleFavorite = { tick(); onToggleFavorite(it) },
                         onOpenGame = { spec, game -> tick(); detailGame = spec to game },
@@ -483,6 +493,7 @@ fun PortalRetroScreen(
                         autoHideEmpty = autoHideEmpty,
                         onToggleAutoHideEmpty = onToggleAutoHideEmpty,
                         onToggleHideSystem = onToggleHideSystem,
+                        onUnhideAllSystems = onUnhideAllSystems,
                         onSelectTheme = onSelectTheme,
                         onSelectIconPack = onSelectIconPack,
                         onCycleEmulator = onCycleEmulator,
@@ -1041,7 +1052,7 @@ private fun HomeTab(
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(collections.entries.toList(), key = { "hc_${it.key}" }) { (colName, keys) ->
                         var focused by remember { mutableStateOf(false) }
-                        val scale by animateFloatAsState(if (focused) 1.04f else 1f, tween(110), label = "colScale")
+                        val scale by animateFloatAsState(if (focused) 1.035f else 1f, tween(100), label = "colScale")
                         Column(
                             modifier = Modifier
                                 .width(170.dp)
@@ -1049,9 +1060,9 @@ private fun HomeTab(
                                 .clip(shape)
                                 .background(if (focused) palette.surfaceSelected else palette.surface)
                                 .border(
-                                    if (focused) 2.dp else 1.dp,
-                                    if (focused) palette.accents[1] else palette.dim.copy(alpha = 0.25f),
-                                    shape,
+                                    width = if (focused) 3.dp else 1.dp,
+                                    color = if (focused) palette.accents[3] else palette.dim.copy(alpha = 0.25f),
+                                    shape = shape,
                                 )
                                 .onFocusChanged { focused = it.isFocused }
                                 .focusable()
@@ -1105,6 +1116,12 @@ private fun GamesTab(
     gameGridView: Boolean,
     onToggleGameView: () -> Unit,
     gamesBySystem: Map<String, List<RetroGame>>,
+    installedApps: List<InstalledApp>,
+    pinnedHomeKeys: Set<String>,
+    showAndroidGames: Boolean,
+    onShowAndroidGames: (Boolean) -> Unit,
+    onLaunchApp: (InstalledApp) -> Unit,
+    onTogglePinApp: (InstalledApp) -> Unit,
     coverPaths: Map<String, String>,
     favorites: Set<String>,
     hiddenSystems: Set<String>,
@@ -1113,11 +1130,64 @@ private fun GamesTab(
     selectedSystem: RetroSystemSpec?,
     onSelectSystem: (RetroSystemSpec) -> Unit,
     onToggleHideSystem: (String) -> Unit,
+    onUnhideAllSystems: () -> Unit,
     onOpenSystemApp: (RetroSystemSpec) -> Unit,
     onToggleFavorite: (RetroGame) -> Unit,
     onOpenGame: (RetroSystemSpec, RetroGame) -> Unit,
 ) {
     var sortMode by remember(selectedSystem) { mutableStateOf(GameSort.AZ) }
+    val androidGames = remember(installedApps) { installedApps.filter { it.isGame } }
+
+    if (showAndroidGames) {
+        Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    "Android Games (${androidGames.size})",
+                    color = palette.text,
+                    fontFamily = fontFamily,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    "X: Pin to Home • B: Back",
+                    color = palette.dim,
+                    fontFamily = fontFamily,
+                    fontSize = 12.sp,
+                )
+            }
+            if (androidGames.isEmpty()) {
+                EmptyHint(palette, fontFamily, "No Android games detected on this device.")
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(4),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(androidGames, key = { "ag_${it.packageName}" }) { app ->
+                        val isPinned = "app:${app.packageName}" in pinnedHomeKeys
+                        AppTileCard(
+                            palette = palette,
+                            fontFamily = fontFamily,
+                            app = app,
+                            isPinned = isPinned,
+                            onKeyEvent = { ev ->
+                                if (ev.type == KeyEventType.KeyDown && ev.key == Key.ButtonX) {
+                                    onTogglePinApp(app)
+                                    true
+                                } else false
+                            },
+                            onClick = { onLaunchApp(app) },
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
 
     val visibleSystems = remember(gamesBySystem, hiddenSystems, autoHideEmpty, installedStandaloneIds) {
         RetroSystems.all.filter { spec ->
@@ -1130,7 +1200,8 @@ private fun GamesTab(
     }
 
     if (selectedSystem == null) {
-        if (visibleSystems.isEmpty()) {
+        val showAndroidTile = androidGames.isNotEmpty() && "ANDROID_GAMES" !in hiddenSystems
+        if (visibleSystems.isEmpty() && !showAndroidTile && hiddenSystems.isEmpty()) {
             EmptyHint(palette, fontFamily, "No games found yet. Open Settings → Library & Storage to scan.")
         } else {
             LazyVerticalGrid(
@@ -1138,6 +1209,25 @@ private fun GamesTab(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                if (showAndroidTile) {
+                    item(key = "ANDROID_GAMES") {
+                        SystemTileCard(
+                            palette = palette,
+                            fontFamily = fontFamily,
+                            accent = palette.accents[2],
+                            shortName = "ANDROID",
+                            fullName = "Android Games",
+                            subtitle = "${androidGames.size} game(s)",
+                            onKeyEvent = { ev ->
+                                if (ev.type == KeyEventType.KeyDown && ev.key == Key.ButtonX) {
+                                    onToggleHideSystem("ANDROID_GAMES")
+                                    true
+                                } else false
+                            },
+                            onClick = { onShowAndroidGames(true) },
+                        )
+                    }
+                }
                 items(visibleSystems, key = { it.id }) { spec ->
                     val count = gamesBySystem[spec.id]?.size ?: 0
                     val sub = when {
@@ -1166,6 +1256,19 @@ private fun GamesTab(
                             }
                         },
                     )
+                }
+                if (hiddenSystems.isNotEmpty()) {
+                    item(key = "UNHIDE_ALL") {
+                        SystemTileCard(
+                            palette = palette,
+                            fontFamily = fontFamily,
+                            accent = palette.accents[1],
+                            shortName = "HIDDEN",
+                            fullName = "Show Hidden (${hiddenSystems.size})",
+                            subtitle = "Restore all hidden",
+                            onClick = onUnhideAllSystems,
+                        )
+                    }
                 }
             }
         }
@@ -1538,6 +1641,7 @@ private fun SystemTab(
     autoHideEmpty: Boolean,
     onToggleAutoHideEmpty: () -> Unit,
     onToggleHideSystem: (String) -> Unit,
+    onUnhideAllSystems: () -> Unit,
     onSelectTheme: (PortalThemePalette) -> Unit,
     onSelectIconPack: (String?) -> Unit,
     onCycleEmulator: (RetroSystemSpec) -> Unit,
@@ -1791,6 +1895,17 @@ private fun SystemTab(
                         subtitle = "Hide emulators with 0 games (EasyRPG/JoiPlay/GameNative/DroidDeck stay visible if installed)",
                         onClick = onToggleAutoHideEmpty,
                     )
+                }
+                if (hiddenSystems.isNotEmpty()) {
+                    item {
+                        RetroListRow(
+                            palette = palette,
+                            fontFamily = fontFamily,
+                            title = "Restore Hidden Systems (${hiddenSystems.size})",
+                            subtitle = "Tap / press A to make all hidden systems visible again",
+                            onClick = onUnhideAllSystems,
+                        )
+                    }
                 }
                 items(RetroSystems.all, key = { "hide_${it.id}" }) { spec ->
                     val hidden = spec.id in hiddenSystems
