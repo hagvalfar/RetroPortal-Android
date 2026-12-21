@@ -84,6 +84,16 @@ class MainActivity : ComponentActivity() {
     private var scanning = mutableStateOf(false)
     private var statusMessage = mutableStateOf<String?>(null)
     private var activeTheme = mutableStateOf(PortalThemes.all.first())
+    private var installedStoreThemes = mutableStateOf<Set<String>>(emptySet())
+    private var homeLayout = mutableStateOf("dashboard")
+    private var homeShowHero = mutableStateOf(true)
+    private var homeShowRa = mutableStateOf(true)
+    private var homeShowPinned = mutableStateOf(true)
+    private var homeShowRecent = mutableStateOf(true)
+    private var homeShowCollections = mutableStateOf(true)
+    private var homeShowSystems = mutableStateOf(true)
+    private var scanlinesOverride = mutableFloatStateOf(-1f)
+    private var radiusOverride = mutableFloatStateOf(-1f)
     private var gameGridView = mutableStateOf(true)
     private var bgmEnabled = mutableStateOf(true)
     private var bgmStyle = mutableStateOf(BgmStyle.ZEN)
@@ -151,6 +161,16 @@ class MainActivity : ComponentActivity() {
         bgmPlayer.volumeLevel = bgmVolume.intValue
 
         activeTheme.value = PortalThemes.byId(prefs.getString("theme_id", "portal"))
+        installedStoreThemes.value = prefs.getStringSet("installed_store_themes", emptySet())?.toSet() ?: emptySet()
+        homeLayout.value = prefs.getString("home_layout", "dashboard") ?: "dashboard"
+        homeShowHero.value = prefs.getBoolean("home_show_hero", true)
+        homeShowRa.value = prefs.getBoolean("home_show_ra", true)
+        homeShowPinned.value = prefs.getBoolean("home_show_pinned", true)
+        homeShowRecent.value = prefs.getBoolean("home_show_recent", true)
+        homeShowCollections.value = prefs.getBoolean("home_show_collections", true)
+        homeShowSystems.value = prefs.getBoolean("home_show_systems", true)
+        scanlinesOverride.floatValue = prefs.getFloat("scanlines_override", -1f)
+        radiusOverride.floatValue = prefs.getFloat("radius_override", -1f)
         gameGridView.value = prefs.getBoolean("game_grid_view", true)
         activeIconPackPkg.value = prefs.getString("icon_pack_pkg", null)?.takeIf { it.isNotBlank() }
         favorites.value = prefs.getStringSet("favorites", emptySet())?.toSet() ?: emptySet()
@@ -385,6 +405,58 @@ class MainActivity : ComponentActivity() {
                     activeTheme.value = theme
                     prefs.edit().putString("theme_id", theme.id).apply()
                     statusMessage.value = "Theme: ${theme.nameEn}"
+                },
+                installedStoreThemes = installedStoreThemes.value,
+                onInstallStoreTheme = { themeId ->
+                    val next = installedStoreThemes.value.toMutableSet()
+                    next.add(themeId)
+                    installedStoreThemes.value = next
+                    prefs.edit().putStringSet("installed_store_themes", next).apply()
+                    val t = PortalThemes.byId(themeId)
+                    activeTheme.value = t
+                    prefs.edit().putString("theme_id", t.id).apply()
+                    statusMessage.value = "Installed & applied: ${t.nameEn}"
+                },
+                homeLayout = homeLayout.value,
+                homeShowHero = homeShowHero.value,
+                homeShowRa = homeShowRa.value,
+                homeShowPinned = homeShowPinned.value,
+                homeShowRecent = homeShowRecent.value,
+                homeShowCollections = homeShowCollections.value,
+                homeShowSystems = homeShowSystems.value,
+                scanlinesOverride = scanlinesOverride.floatValue,
+                radiusOverride = radiusOverride.floatValue,
+                onCycleHomeLayout = {
+                    val order = listOf("dashboard", "grid", "hero")
+                    val idx = order.indexOf(homeLayout.value)
+                    val next = order[(idx + 1) % order.size]
+                    homeLayout.value = next
+                    prefs.edit().putString("home_layout", next).apply()
+                    statusMessage.value = "Home layout: ${next.replaceFirstChar { it.uppercase() }}"
+                },
+                onToggleHomeWidget = { key ->
+                    when (key) {
+                        "hero" -> { homeShowHero.value = !homeShowHero.value; prefs.edit().putBoolean("home_show_hero", homeShowHero.value).apply() }
+                        "ra" -> { homeShowRa.value = !homeShowRa.value; prefs.edit().putBoolean("home_show_ra", homeShowRa.value).apply() }
+                        "pinned" -> { homeShowPinned.value = !homeShowPinned.value; prefs.edit().putBoolean("home_show_pinned", homeShowPinned.value).apply() }
+                        "recent" -> { homeShowRecent.value = !homeShowRecent.value; prefs.edit().putBoolean("home_show_recent", homeShowRecent.value).apply() }
+                        "collections" -> { homeShowCollections.value = !homeShowCollections.value; prefs.edit().putBoolean("home_show_collections", homeShowCollections.value).apply() }
+                        "systems" -> { homeShowSystems.value = !homeShowSystems.value; prefs.edit().putBoolean("home_show_systems", homeShowSystems.value).apply() }
+                    }
+                },
+                onCycleScanlines = {
+                    val opts = listOf(-1f, 0f, 0.08f, 0.16f)
+                    val idx = opts.indexOfFirst { it == scanlinesOverride.floatValue }
+                    val next = opts[(idx + 1) % opts.size]
+                    scanlinesOverride.floatValue = next
+                    prefs.edit().putFloat("scanlines_override", next).apply()
+                },
+                onCycleRadius = {
+                    val opts = listOf(-1f, 0f, 10f, 20f)
+                    val idx = opts.indexOfFirst { it == radiusOverride.floatValue }
+                    val next = opts[(idx + 1) % opts.size]
+                    radiusOverride.floatValue = next
+                    prefs.edit().putFloat("radius_override", next).apply()
                 },
                 onToggleGameView = {
                     val next = !gameGridView.value
