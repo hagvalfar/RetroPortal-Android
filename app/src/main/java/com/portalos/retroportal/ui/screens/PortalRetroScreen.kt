@@ -2,6 +2,7 @@ package com.portalos.retroportal.ui.screens
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import androidx.annotation.DrawableRes
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -39,6 +40,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -47,12 +49,14 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.portalos.retroportal.R
 import com.portalos.retroportal.data.BgmStyle
 import com.portalos.retroportal.data.IconPackInfo
 import com.portalos.retroportal.data.InstalledApp
@@ -3982,7 +3986,7 @@ private fun QuickSettingsOverlay(
                     QsWideTile(
                         palette = palette,
                         fontFamily = fontFamily,
-                        badge = "WIFI",
+                        iconRes = R.drawable.ic_ui_wifi,
                         label = wifiLabel,
                         active = wifiOn,
                         modifier = Modifier.weight(1f),
@@ -3991,7 +3995,7 @@ private fun QuickSettingsOverlay(
                     QsWideTile(
                         palette = palette,
                         fontFamily = fontFamily,
-                        badge = "BT",
+                        iconRes = R.drawable.ic_ui_bluetooth,
                         label = if (btOn) "On" else "Off",
                         active = btOn,
                         modifier = Modifier.weight(1f),
@@ -4001,7 +4005,7 @@ private fun QuickSettingsOverlay(
                         QsWideTile(
                             palette = palette,
                             fontFamily = fontFamily,
-                            badge = "RGB",
+                            iconRes = R.drawable.ic_ui_rgb,
                             label = if (rgbEnabled) "RGB On" else "Off",
                             active = rgbEnabled,
                             modifier = Modifier.weight(1f),
@@ -4015,6 +4019,7 @@ private fun QuickSettingsOverlay(
                     QsLabelTile(
                         palette = palette,
                         fontFamily = fontFamily,
+                        iconRes = if (volume > 0) R.drawable.ic_ui_volume_on else R.drawable.ic_ui_volume_off,
                         title = "AUDIO",
                         value = if (volume > 0) "ON" else "MUTED",
                         active = volume > 0,
@@ -4027,6 +4032,7 @@ private fun QuickSettingsOverlay(
                     QsLabelTile(
                         palette = palette,
                         fontFamily = fontFamily,
+                        iconRes = R.drawable.ic_ui_auto_brightness,
                         title = "AUTO BRT",
                         value = if (autoBright) "ON" else "OFF",
                         active = autoBright,
@@ -4040,6 +4046,7 @@ private fun QuickSettingsOverlay(
                         QsLabelTile(
                             palette = palette,
                             fontFamily = fontFamily,
+                            iconRes = R.drawable.ic_ui_fan,
                             title = "FAN",
                             value = Rg477mHardware.fanLabel(fanMode).uppercase(),
                             active = fanMode > 0,
@@ -4052,6 +4059,7 @@ private fun QuickSettingsOverlay(
                         QsLabelTile(
                             palette = palette,
                             fontFamily = fontFamily,
+                            iconRes = R.drawable.ic_ui_power,
                             title = "POWER",
                             value = Rg477mHardware.cpuLabel(cpuMode).uppercase(),
                             active = cpuMode >= 2,
@@ -4065,6 +4073,7 @@ private fun QuickSettingsOverlay(
                         QsLabelTile(
                             palette = palette,
                             fontFamily = fontFamily,
+                            iconRes = R.drawable.ic_ui_haptics,
                             title = "HAPTICS",
                             value = if (hapticsEnabled) "ON" else "OFF",
                             active = hapticsEnabled,
@@ -4074,6 +4083,7 @@ private fun QuickSettingsOverlay(
                         QsLabelTile(
                             palette = palette,
                             fontFamily = fontFamily,
+                            iconRes = R.drawable.ic_ui_airplane,
                             title = "AIRPLANE",
                             value = "OPEN",
                             active = false,
@@ -4085,17 +4095,17 @@ private fun QuickSettingsOverlay(
 
                 // Row 3: 4 clean quick actions
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    QsLabelTile(palette, fontFamily, "LIBRARY", "RESCAN", false, Modifier.weight(1f), onRescanRoms)
-                    QsLabelTile(palette, fontFamily, "STORE", "THEMES", false, Modifier.weight(1f), onOpenThemeStore)
-                    QsLabelTile(palette, fontFamily, "IN-GAME", if (overlayEnabled) "OVERLAY ON" else "OVERLAY", overlayEnabled, Modifier.weight(1f), onOpenOverlay)
-                    QsLabelTile(palette, fontFamily, "CAPTURE", "SHOT", false, Modifier.weight(1f), onTakeScreenshot)
+                    QsLabelTile(palette, fontFamily, R.drawable.ic_ui_rescan, "LIBRARY", "RESCAN", false, Modifier.weight(1f), onRescanRoms)
+                    QsLabelTile(palette, fontFamily, R.drawable.ic_ui_themes, "STORE", "THEMES", false, Modifier.weight(1f), onOpenThemeStore)
+                    QsLabelTile(palette, fontFamily, R.drawable.ic_ui_overlay, "IN-GAME", if (overlayEnabled) "OVERLAY ON" else "OVERLAY", overlayEnabled, Modifier.weight(1f), onOpenOverlay)
+                    QsLabelTile(palette, fontFamily, R.drawable.ic_ui_camera, "CAPTURE", "SHOT", false, Modifier.weight(1f), onTakeScreenshot)
                 }
 
                 // Brightness Pill Slider
                 QsPillSlider(
                     palette = palette,
                     fontFamily = fontFamily,
-                    badge = "BRT",
+                    iconRes = R.drawable.ic_ui_brightness,
                     value = brightness / 100f,
                     rightLabel = "$brightness%",
                     onValueChange = { v ->
@@ -4109,7 +4119,7 @@ private fun QuickSettingsOverlay(
                 QsPillSlider(
                     palette = palette,
                     fontFamily = fontFamily,
-                    badge = "VOL",
+                    iconRes = if (volume > 0) R.drawable.ic_ui_volume_on else R.drawable.ic_ui_volume_off,
                     value = volume / 100f,
                     rightLabel = if (volume == 0) "MUTE" else "$volume%",
                     onValueChange = { v ->
@@ -4132,13 +4142,18 @@ private fun QuickSettingsOverlay(
                 ) {
                     Box(
                         modifier = Modifier
+                            .size(34.dp)
                             .clip(RoundedCornerShape(if (palette.pixel) 0.dp else 8.dp))
                             .background(palette.accents[3].copy(alpha = 0.2f))
-                            .border(1.dp, palette.accents[3].copy(alpha = 0.6f), RoundedCornerShape(if (palette.pixel) 0.dp else 8.dp))
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                            .border(1.dp, palette.accents[3].copy(alpha = 0.6f), RoundedCornerShape(if (palette.pixel) 0.dp else 8.dp)),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text("BGM", color = palette.accents[3], fontFamily = fontFamily, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Image(
+                            painter = painterResource(R.drawable.ic_ui_music),
+                            contentDescription = "Music",
+                            colorFilter = ColorFilter.tint(palette.accents[3]),
+                            modifier = Modifier.size(18.dp),
+                        )
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -4203,7 +4218,7 @@ private fun QuickSettingsOverlay(
 private fun QsWideTile(
     palette: PortalThemePalette,
     fontFamily: FontFamily,
-    badge: String,
+    @DrawableRes iconRes: Int,
     label: String,
     active: Boolean,
     modifier: Modifier = Modifier,
@@ -4232,12 +4247,17 @@ private fun QsWideTile(
     ) {
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(if (palette.pixel) 0.dp else 6.dp))
-                .background(if (active) palette.onAccent.copy(alpha = 0.2f) else palette.surfaceSelected)
-                .padding(horizontal = 6.dp, vertical = 3.dp),
+                .size(28.dp)
+                .clip(RoundedCornerShape(if (palette.pixel) 0.dp else 8.dp))
+                .background(if (active) palette.onAccent.copy(alpha = 0.2f) else palette.surfaceSelected),
             contentAlignment = Alignment.Center,
         ) {
-            Text(badge, color = if (active) palette.onAccent else palette.accents[3], fontFamily = fontFamily, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+            Image(
+                painter = painterResource(iconRes),
+                contentDescription = label,
+                colorFilter = ColorFilter.tint(if (active) palette.onAccent else palette.accents[3]),
+                modifier = Modifier.size(16.dp),
+            )
         }
         Text(
             label,
@@ -4255,6 +4275,7 @@ private fun QsWideTile(
 private fun QsLabelTile(
     palette: PortalThemePalette,
     fontFamily: FontFamily,
+    @DrawableRes iconRes: Int,
     title: String,
     value: String,
     active: Boolean,
@@ -4266,7 +4287,7 @@ private fun QsLabelTile(
     val shape = RoundedCornerShape(palette.radiusDp.dp)
     Column(
         modifier = modifier
-            .height(50.dp)
+            .height(60.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(shape)
             .background(if (active) palette.accents[3] else palette.surface)
@@ -4278,15 +4299,21 @@ private fun QsLabelTile(
             .onFocusChanged { focused = it.isFocused }
             .focusable()
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.Center,
+            .padding(horizontal = 6.dp, vertical = 5.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
+        Image(
+            painter = painterResource(iconRes),
+            contentDescription = title,
+            colorFilter = ColorFilter.tint(if (active) palette.onAccent else palette.accents[3]),
+            modifier = Modifier.size(17.dp),
+        )
         Text(
             title,
             color = if (active) palette.onAccent.copy(alpha = 0.8f) else palette.dim,
             fontFamily = fontFamily,
-            fontSize = 9.sp,
+            fontSize = 8.5.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             softWrap = false,
@@ -4295,7 +4322,7 @@ private fun QsLabelTile(
             value,
             color = if (active) palette.onAccent else palette.text,
             fontFamily = fontFamily,
-            fontSize = 11.5.sp,
+            fontSize = 10.5.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
             softWrap = false,
@@ -4307,7 +4334,7 @@ private fun QsLabelTile(
 private fun QsPillSlider(
     palette: PortalThemePalette,
     fontFamily: FontFamily,
-    badge: String,
+    @DrawableRes iconRes: Int,
     value: Float,
     rightLabel: String,
     onValueChange: (Float) -> Unit,
@@ -4326,12 +4353,17 @@ private fun QsPillSlider(
     ) {
         Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(if (palette.pixel) 0.dp else 6.dp))
-                .background(palette.accents[3])
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .size(28.dp)
+                .clip(RoundedCornerShape(if (palette.pixel) 0.dp else 8.dp))
+                .background(palette.accents[3]),
             contentAlignment = Alignment.Center,
         ) {
-            Text(badge, color = palette.onAccent, fontFamily = fontFamily, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+            Image(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                colorFilter = ColorFilter.tint(palette.onAccent),
+                modifier = Modifier.size(16.dp),
+            )
         }
         Slider(
             value = value.coerceIn(0f, 1f),

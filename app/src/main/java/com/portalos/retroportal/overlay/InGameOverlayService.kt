@@ -25,7 +25,10 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.annotation.DrawableRes
 import androidx.compose.ui.graphics.toArgb
+import androidx.core.content.ContextCompat
+import com.portalos.retroportal.R
 import com.portalos.retroportal.ui.theme.PortalThemePalette
 import com.portalos.retroportal.ui.theme.PortalThemes
 import kotlinx.coroutines.CoroutineScope
@@ -386,12 +389,15 @@ class InGameOverlayService : Service() {
             accent,
             pal.dim.toArgb(),
             r, tf,
+            R.drawable.ic_ui_hud,
         ) {}
         hudBtn.setOnClickListener {
             hudEnabled = !hudEnabled
             if (hudEnabled) showHud() else hideHud()
             hudBtn.text = "HUD: ${if (hudEnabled) "ON" else "OFF"}"
-            hudBtn.setTextColor(if (hudEnabled) onAccCol else textCol)
+            val nextFg = if (hudEnabled) onAccCol else textCol
+            hudBtn.setTextColor(nextFg)
+            setBtnIcon(hudBtn, R.drawable.ic_ui_hud, nextFg)
             styleBtn(hudBtn, if (hudEnabled) accent else surface, if (hudEnabled) accent else pal.dim.toArgb(), r)
         }
         buttonsCol.addView(hudBtn, btnLp())
@@ -401,6 +407,7 @@ class InGameOverlayService : Service() {
             val cpuBtn = makeBtn(
                 "POWER: ${Rg477mHardware.cpuLabel(Rg477mHardware.readCpuMode(this))}",
                 surface, textCol, pal.dim.toArgb(), pal.dim.toArgb(), r, tf,
+                R.drawable.ic_ui_power,
             ) {}
             cpuBtn.setOnClickListener {
                 val modes = Rg477mHardware.CPU_MODES
@@ -420,6 +427,7 @@ class InGameOverlayService : Service() {
             val fanBtn = makeBtn(
                 "FAN: ${Rg477mHardware.fanLabel(Rg477mHardware.readFanMode(this))}",
                 surface, textCol, pal.dim.toArgb(), pal.dim.toArgb(), r, tf,
+                R.drawable.ic_ui_fan,
             ) {}
             fanBtn.setOnClickListener {
                 val modes = Rg477mHardware.FAN_MODES
@@ -438,6 +446,7 @@ class InGameOverlayService : Service() {
             val scaleBtn = makeBtn(
                 "SCALE: ${Rg477mHardware.readScalingMode(this)}",
                 surface, textCol, pal.dim.toArgb(), pal.dim.toArgb(), r, tf,
+                R.drawable.ic_ui_scale,
             ) {}
             scaleBtn.setOnClickListener {
                 val modes = Rg477mHardware.SCALING_MODES
@@ -459,6 +468,7 @@ class InGameOverlayService : Service() {
             val rgbNativeBtn = makeBtn(
                 "RGB / LED CONTROL",
                 surfaceSel, textCol, pal.accents[1].toArgb(), pal.accents[1].toArgb(), r, tf,
+                R.drawable.ic_ui_rgb,
             ) {
                 hidePanel()
                 Rg477mHardware.openAnbernicControlCenter(this)
@@ -468,13 +478,13 @@ class InGameOverlayService : Service() {
 
         // Save State / Load State (RetroArch UDP)
         val stateRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val saveBtn = makeBtn("SAVE", surface, textCol, pal.accents[2].toArgb(), pal.accents[2].toArgb(), r, tf) {
+        val saveBtn = makeBtn("SAVE", surface, textCol, pal.accents[2].toArgb(), pal.accents[2].toArgb(), r, tf, R.drawable.ic_ui_save, centered = true) {
             scope.launch {
                 val ok = RetroArchUdp.saveState()
                 toast(if (ok) "Save State sent (RetroArch)" else "RetroArch UDP unreachable")
             }
         }
-        val loadBtn = makeBtn("LOAD", surface, textCol, accent, accent, r, tf) {
+        val loadBtn = makeBtn("LOAD", surface, textCol, accent, accent, r, tf, R.drawable.ic_ui_load, centered = true) {
             scope.launch {
                 val ok = RetroArchUdp.loadState()
                 toast(if (ok) "Load State sent (RetroArch)" else "RetroArch UDP unreachable")
@@ -486,7 +496,7 @@ class InGameOverlayService : Service() {
 
         // Screenshot & Record row
         val mediaRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val shotBtn = makeBtn("SHOT", surface, textCol, pal.dim.toArgb(), pal.dim.toArgb(), r, tf) {
+        val shotBtn = makeBtn("SHOT", surface, textCol, pal.dim.toArgb(), pal.dim.toArgb(), r, tf, R.drawable.ic_ui_camera, centered = true) {
             hidePanel()
             mainHandler.postDelayed({
                 ScreenCaptureHelper.takeScreenshot(this) { _, msg -> toast(msg) }
@@ -494,18 +504,21 @@ class InGameOverlayService : Service() {
         }
         val recActive = ScreenCaptureHelper.isRecording
         val recBtn = makeBtn(
-            if (recActive) "STOP REC" else "REC MP4",
+            if (recActive) "STOP" else "REC",
             if (recActive) pal.accents[0].toArgb() else surface,
             if (recActive) onAccCol else textCol,
             if (recActive) pal.accents[0].toArgb() else pal.dim.toArgb(),
             pal.dim.toArgb(), r, tf,
+            if (recActive) R.drawable.ic_ui_stop else R.drawable.ic_ui_record,
+            centered = true,
         ) {}
         recBtn.setOnClickListener {
             if (ScreenCaptureHelper.isRecording) {
                 val (_, msg) = ScreenCaptureHelper.stopRecording()
                 toast(msg)
-                recBtn.text = "REC MP4"
+                recBtn.text = "REC"
                 recBtn.setTextColor(textCol)
+                setBtnIcon(recBtn, R.drawable.ic_ui_record, textCol)
                 styleBtn(recBtn, surface, pal.dim.toArgb(), r)
                 updateHudText()
             } else {
@@ -523,7 +536,7 @@ class InGameOverlayService : Service() {
         buttonsCol.addView(mediaRow, btnLp())
 
         // Close
-        buttonsCol.addView(makeBtn("CLOSE", pal.bgTop.toArgb(), subCol, pal.dim.toArgb(), pal.dim.toArgb(), r, tf) { hidePanel() }, btnLp())
+        buttonsCol.addView(makeBtn("CLOSE", pal.bgTop.toArgb(), subCol, pal.dim.toArgb(), pal.dim.toArgb(), r, tf, R.drawable.ic_ui_close, centered = true) { hidePanel() }, btnLp())
 
         val scroll = ScrollView(this).apply { addView(buttonsCol) }
         drawer.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
@@ -549,6 +562,15 @@ class InGameOverlayService : Service() {
         panelVisible = false
     }
 
+    private fun setBtnIcon(tv: TextView, @DrawableRes iconRes: Int, tintColor: Int) {
+        val d = ContextCompat.getDrawable(this, iconRes)?.mutate() ?: return
+        val sz = dp(16)
+        d.setBounds(0, 0, sz, sz)
+        d.setTint(tintColor)
+        tv.setCompoundDrawablesRelative(d, null, null, null)
+        tv.compoundDrawablePadding = dp(8)
+    }
+
     private fun makeBtn(
         label: String,
         bgColor: Int,
@@ -557,14 +579,17 @@ class InGameOverlayService : Service() {
         @Suppress("UNUSED_PARAMETER") fallback: Int,
         radius: Float,
         tf: Typeface,
+        @DrawableRes iconRes: Int,
+        centered: Boolean = false,
         onClick: () -> Unit,
     ): TextView = TextView(this).apply {
         text = label
         setTextColor(textColor)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
         typeface = Typeface.create(tf, Typeface.BOLD)
-        gravity = Gravity.CENTER
-        setPadding(dp(10), dp(9), dp(10), dp(9))
+        gravity = if (centered) Gravity.CENTER else Gravity.CENTER_VERTICAL or Gravity.START
+        setPadding(dp(if (centered) 10 else 12), dp(9), dp(10), dp(9))
+        setBtnIcon(this, iconRes, textColor)
         styleBtn(this, bgColor, strokeColor, radius)
         setOnClickListener { onClick() }
     }
