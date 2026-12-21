@@ -12,30 +12,39 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
-import androidx.core.content.ContextCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.*
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import com.portalos.retroportal.data.AppLauncher
+import com.portalos.retroportal.data.BgmPlayer
+import com.portalos.retroportal.data.BgmStyle
 import com.portalos.retroportal.data.CoverScraper
+import com.portalos.retroportal.data.IconPackInfo
+import com.portalos.retroportal.data.IconPackManager
 import com.portalos.retroportal.data.InstalledApp
 import com.portalos.retroportal.data.RetroGame
+import com.portalos.retroportal.data.RetroSystemSpec
+import com.portalos.retroportal.data.RetroSystems
 import com.portalos.retroportal.data.RomCache
 import com.portalos.retroportal.data.RomScanner
 import com.portalos.retroportal.ui.screens.DeviceStatus
 import com.portalos.retroportal.ui.screens.PortalRetroScreen
 import com.portalos.retroportal.ui.theme.PortalThemePalette
 import com.portalos.retroportal.ui.theme.PortalThemes
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     private val prefs by lazy { getSharedPreferences("retroportal", MODE_PRIVATE) }
+    private lateinit var bgmPlayer: BgmPlayer
 
     private var romTreeUri = mutableStateOf<Uri?>(null)
     private var deviceWideScan = mutableStateOf(false)
@@ -47,10 +56,18 @@ class MainActivity : ComponentActivity() {
     private var favorites = mutableStateOf<Set<String>>(emptySet())
     private var recentKeys = mutableStateOf<List<String>>(emptyList())
     private var installedApps = mutableStateOf<List<InstalledApp>>(emptyList())
+    private var iconPacks = mutableStateOf<List<IconPackInfo>>(emptyList())
+    private var activeIconPackPkg = mutableStateOf<String?>(null)
+    private var emulatorOverrides = mutableStateOf<Map<String, String>>(emptyMap())
+    private var availableEmulators = mutableStateOf<Map<String, List<Pair<String, String>>>>(emptyMap())
     private var deviceStatus = mutableStateOf(DeviceStatus())
     private var scanning = mutableStateOf(false)
     private var statusMessage = mutableStateOf<String?>(null)
     private var activeTheme = mutableStateOf(PortalThemes.all.first())
+    private var bgmEnabled = mutableStateOf(true)
+    private var bgmStyle = mutableStateOf(BgmStyle.ZEN)
+    private var bgmVolume = mutableIntStateOf(5)
+    private var launchJingle = mutableStateOf(true)
 
     private val requestLegacyStorage =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -80,17 +97,37 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableImmersiveFullscreen()
 
+        bgmPlayer = BgmPlayer(this)
+        bgmEnabled.value = prefs.getBoolean("bgm_enabled", true)
+        bgmStyle.value = BgmStyle.byId(prefs.getString("bgm_style", BgmStyle.ZEN.id))
+        bgmVolume.intValue = prefs.getInt("bgm_volume", 5).coerceIn(1, 10)
+        launchJingle.value = prefs.getBoolean("launch_jingle", true)
+        bgmPlayer.enabled = bgmEnabled.value
+        bgmPlayer.style = bgmStyle.value
+        bgmPlayer.volumeLevel = bgmVolume.intValue
+
         activeTheme.value = PortalThemes.byId(prefs.getString("theme_id", "portal"))
+        activeIconPackPkg.value = prefs.getString("icon_pack_pkg", null)?.takeIf { it.isNotBlank() }
         favorites.value = prefs.getStringSet("favorites", emptySet())?.toSet() ?: emptySet()
         recentKeys.value = prefs.getString("recent_keys", "")
             ?.split('\n')?.filter { it.isNotBlank() } ?: emptyList()
+
+        val emuMap = mutableMapOf<String, String>()
+        for (spec in RetroSystems.all) {
+            prefs.getString("emu_${spec.id}", null)?.takeIf { it.isNotBlank() }?.let {
+                emuMap[spec.id] = it
+            }
+        }
+        emulatorOverrides.value = emuMap
 
         deviceWideScan.value = prefs.getBoolean("device_wide_scan", false)
         allFilesGranted.value = hasAllFilesAccess()
         prefs.getString("rom_tree_uri", null)?.let { saved ->
             romTreeUri.value = Uri.parse(saved)
         }
-        installedApps.value = AppLauncher.loadInstalledApps(this)
+
+        refreshAppsAndPacks()
+        refreshEmulators()
         deviceStatus.value = readDeviceStatus()
 
         // Load cached ROM library immediately on boot; only scan when cache is empty.
@@ -122,7 +159,16 @@ class MainActivity : ComponentActivity() {
                 favorites = favorites.value,
                 recentKeys = recentKeys.value,
                 installedApps = installedApps.value,
+                iconPacks = iconPacks.value,
+                activeIconPackPkg = activeIconPackPkg.value,
+                emulatorOverrides = emulatorOverrides.value,
+                availableEmulators = availableEmulators.value,
+                bgmEnabled = bgmEnabled.value,
+                bgmStyle = bgmStyle.value,
+                bgmVolume = bgmVolume.intValue,
+                launchJingle = launchJingle.value,
                 romRootLabel = romTreeUri.value?.lastPathSegment,
+                storageRootsCount = RomScanner.discoverStorageRoots(this).size,
                 deviceWideScan = deviceWideScan.value,
                 allFilesGranted = allFilesGranted.value,
                 scanning = scanning.value,
@@ -142,17 +188,80 @@ class MainActivity : ComponentActivity() {
                 },
                 onLaunchGame = { spec, game ->
                     recordRecent(game.key)
-                    val ok = AppLauncher.launchGame(this, spec, game)
+                    bgmPlayer.pause()
+                    if (launchJingle.value) bgmPlayer.playLaunchJingle()
+                    val preferred = emulatorOverrides.value[spec.id]
+                    val ok = AppLauncher.launchGame(this, spec, game, preferred)
                     statusMessage.value = if (ok) "Launching ${game.title}..." else "No emulator installed for ${spec.name}"
+                    if (!ok && bgmEnabled.value) bgmPlayer.startIfNeeded()
                 },
                 onLaunchApp = { app ->
+                    bgmPlayer.pause()
                     val ok = AppLauncher.launchApp(this, app.packageName)
-                    if (!ok) statusMessage.value = "Could not launch ${app.label}"
+                    if (!ok) {
+                        statusMessage.value = "Could not launch ${app.label}"
+                        if (bgmEnabled.value) bgmPlayer.startIfNeeded()
+                    }
                 },
                 onSelectTheme = { theme: PortalThemePalette ->
                     activeTheme.value = theme
                     prefs.edit().putString("theme_id", theme.id).apply()
                     statusMessage.value = "Theme: ${theme.nameEn}"
+                },
+                onSelectIconPack = { pkg ->
+                    activeIconPackPkg.value = pkg
+                    prefs.edit().putString("icon_pack_pkg", pkg ?: "").apply()
+                    refreshAppsAndPacks()
+                    statusMessage.value = if (pkg == null) "Icons: Default" else "Icons applied"
+                },
+                onCycleEmulator = { spec ->
+                    val options = availableEmulators.value[spec.id].orEmpty()
+                    if (options.isEmpty()) {
+                        statusMessage.value = "No emulator installed for ${spec.name}"
+                    } else {
+                        val cur = emulatorOverrides.value[spec.id]
+                        val idx = options.indexOfFirst { it.first == cur }
+                        val next = options[(idx + 1) % options.size]
+                        val map = emulatorOverrides.value.toMutableMap()
+                        map[spec.id] = next.first
+                        emulatorOverrides.value = map
+                        prefs.edit().putString("emu_${spec.id}", next.first).apply()
+                        statusMessage.value = "${spec.shortName}: ${next.second}"
+                    }
+                },
+                onToggleBgm = {
+                    val next = !bgmEnabled.value
+                    bgmEnabled.value = next
+                    bgmPlayer.enabled = next
+                    prefs.edit().putBoolean("bgm_enabled", next).apply()
+                    if (next) bgmPlayer.startIfNeeded() else bgmPlayer.stop()
+                },
+                onCycleBgmStyle = {
+                    val list = BgmStyle.entries
+                    val next = list[(bgmStyle.value.ordinal + 1) % list.size]
+                    bgmStyle.value = next
+                    bgmPlayer.style = next
+                    prefs.edit().putString("bgm_style", next.id).apply()
+                    if (bgmEnabled.value) bgmPlayer.playNext()
+                    statusMessage.value = "Music: ${next.label}"
+                },
+                onCycleBgmVolume = {
+                    val next = (bgmVolume.intValue % 10) + 1
+                    bgmVolume.intValue = next
+                    bgmPlayer.volumeLevel = next
+                    bgmPlayer.applyVolume()
+                    prefs.edit().putInt("bgm_volume", next).apply()
+                },
+                onNextBgmTrack = {
+                    if (bgmEnabled.value) {
+                        bgmPlayer.playNext()
+                        statusMessage.value = "Next track (${bgmStyle.value.label})"
+                    }
+                },
+                onToggleLaunchJingle = {
+                    val next = !launchJingle.value
+                    launchJingle.value = next
+                    prefs.edit().putBoolean("launch_jingle", next).apply()
                 },
             )
         }
@@ -161,14 +270,47 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         enableImmersiveFullscreen()
-        installedApps.value = AppLauncher.loadInstalledApps(this)
+        refreshAppsAndPacks()
+        refreshEmulators()
         deviceStatus.value = readDeviceStatus()
+        if (bgmEnabled.value) bgmPlayer.startIfNeeded()
         val granted = hasAllFilesAccess()
         val wasGranted = allFilesGranted.value
         allFilesGranted.value = granted
         if (deviceWideScan.value && granted && !wasGranted) {
             scanLibrary()
         }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        bgmPlayer.pause()
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        bgmPlayer.stop()
+    }
+
+    private fun refreshAppsAndPacks() {
+        val packPkg = activeIconPackPkg.value
+        lifecycleScope.launch {
+            val (packs, apps) = withContext(Dispatchers.IO) {
+                val p = IconPackManager.discoverIconPacks(this@MainActivity)
+                val loaded = packPkg?.let { IconPackManager.loadPack(this@MainActivity, it) }
+                p to AppLauncher.loadInstalledApps(this@MainActivity, loaded)
+            }
+            iconPacks.value = packs
+            installedApps.value = apps
+        }
+    }
+
+    private fun refreshEmulators() {
+        val map = mutableMapOf<String, List<Pair<String, String>>>()
+        for (spec in RetroSystems.all) {
+            map[spec.id] = AppLauncher.availableEmulatorsFor(this, spec)
+        }
+        availableEmulators.value = map
     }
 
     private fun hasAllFilesAccess(): Boolean =

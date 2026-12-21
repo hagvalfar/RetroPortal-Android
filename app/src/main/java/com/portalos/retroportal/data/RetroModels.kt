@@ -81,7 +81,10 @@ object AppLauncher {
         bmp
     }.getOrNull()
 
-    fun loadInstalledApps(context: Context): List<InstalledApp> {
+    fun loadInstalledApps(
+        context: Context,
+        iconPack: IconPackManager.LoadedPack? = null,
+    ): List<InstalledApp> {
         val pm = context.packageManager
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val selfPkg = context.packageName
@@ -94,16 +97,32 @@ object AppLauncher {
         return resolved
             .asSequence()
             .filter { it.activityInfo.packageName != selfPkg }
-            .map {
+            .map { ri ->
+                val pkg = ri.activityInfo.packageName
+                val comp = "$pkg/${ri.activityInfo.name}"
+                val customIcon = iconPack?.loadIconFor(comp, pkg)
+                val icon = customIcon ?: drawableToBitmap(ri.loadIcon(pm))
                 InstalledApp(
-                    label = it.loadLabel(pm).toString(),
-                    packageName = it.activityInfo.packageName,
-                    icon = drawableToBitmap(it.loadIcon(pm)),
+                    label = ri.loadLabel(pm).toString(),
+                    packageName = pkg,
+                    icon = icon,
                 )
             }
             .distinctBy { it.packageName }
             .sortedBy { it.label.lowercase() }
             .toList()
+    }
+
+    fun availableEmulatorsFor(context: Context, spec: RetroSystemSpec): List<Pair<String, String>> {
+        val pm = context.packageManager
+        val candidates = spec.standalonePackages + listOf("com.retroarch.aarch64", "com.retroarch")
+        val out = mutableListOf<Pair<String, String>>()
+        for (pkg in candidates.distinct()) {
+            val info = runCatching { pm.getApplicationInfo(pkg, 0) }.getOrNull() ?: continue
+            val label = pm.getApplicationLabel(info).toString()
+            out.add(pkg to label)
+        }
+        return out
     }
 
     fun launchApp(context: Context, packageName: String): Boolean {
@@ -112,9 +131,20 @@ object AppLauncher {
         return runCatching { context.startActivity(intent) }.isSuccess
     }
 
-    fun launchGame(context: Context, spec: RetroSystemSpec, game: RetroGame): Boolean {
-        // 1. Prefer standalone emulator (e.g. ARMSX2 for PS2, Dolphin for GC/Wii, PPSSPP for PSP)
-        for (pkg in spec.standalonePackages) {
+    fun launchGame(
+        context: Context,
+        spec: RetroSystemSpec,
+        game: RetroGame,
+        preferredPackage: String? = null,
+    ): Boolean {
+        val ordered = buildList {
+            if (!preferredPackage.isNullOrBlank()) add(preferredPackage)
+            addAll(spec.standalonePackages)
+        }.distinct()
+
+        // 1. Prefer user choice or standalone emulator (e.g. ARMSX2 for PS2, Dolphin for GC/Wii, PPSSPP for PSP)
+        for (pkg in ordered) {
+            if (pkg == "com.retroarch.aarch64" || pkg == "com.retroarch") continue
             val standalone = context.packageManager.getLaunchIntentForPackage(pkg) ?: continue
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(game.uri, "*/*")
@@ -124,8 +154,12 @@ object AppLauncher {
             if (runCatching { context.startActivity(intent) }.isSuccess) return true
             if (runCatching { context.startActivity(standalone.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) return true
         }
-        // 2. Fallback to RetroArch
-        val raPackages = listOf("com.retroarch.aarch64", "com.retroarch")
+        // 2. Fallback to RetroArch (or chosen RetroArch package)
+        val raPackages = if (preferredPackage == "com.retroarch" || preferredPackage == "com.retroarch.aarch64") {
+            listOf(preferredPackage)
+        } else {
+            listOf("com.retroarch.aarch64", "com.retroarch")
+        }
         for (ra in raPackages) {
             if (context.packageManager.getLaunchIntentForPackage(ra) == null) continue
             val intent = Intent(Intent.ACTION_MAIN).apply {

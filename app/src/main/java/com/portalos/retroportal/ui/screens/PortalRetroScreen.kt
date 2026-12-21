@@ -16,6 +16,8 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -29,13 +31,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.ContentScale
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.portalos.retroportal.data.BgmStyle
+import com.portalos.retroportal.data.IconPackInfo
 import com.portalos.retroportal.data.InstalledApp
 import com.portalos.retroportal.data.RetroGame
 import com.portalos.retroportal.data.RetroSystemSpec
@@ -43,7 +45,9 @@ import com.portalos.retroportal.data.RetroSystems
 import com.portalos.retroportal.ui.theme.PixelFontFamily
 import com.portalos.retroportal.ui.theme.PortalThemePalette
 import com.portalos.retroportal.ui.theme.PortalThemes
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -55,10 +59,25 @@ enum class PortalTab(val label: String) {
     SYSTEM("System"),
 }
 
+enum class SystemSection(val title: String, val subtitle: String, val accentIdx: Int) {
+    LIBRARY("Library & Storage", "Device-wide scan, ROM folder, cache", 3),
+    MEDIA("Covers & Audio", "Boxart scraper, BGM styles, launch sound", 2),
+    THEMES("Themes", "15 original PortalRetro themes", 1),
+    ICONS("Custom Icon Packs", "Apply Play Store launcher icon packs", 0),
+    EMULATORS("Emulators", "ARMSX2 (PS2), Dolphin, Azahar, RetroArch", 3),
+    ABOUT("System Info", "RG477M 4:3 • Cache & storage overview", 2),
+}
+
+enum class GameSort(val label: String) {
+    AZ("A → Z"),
+    ZA("Z → A"),
+    FAV("Favorites"),
+}
+
 data class DeviceStatus(
     val batteryPercent: Int = 100,
     val charging: Boolean = false,
-    val wifiBars: Int = -1, // -1 = no wifi, 0 = disconnected, 1..4 = signal
+    val wifiBars: Int = -1,
 )
 
 @Composable
@@ -70,7 +89,16 @@ fun PortalRetroScreen(
     favorites: Set<String>,
     recentKeys: List<String>,
     installedApps: List<InstalledApp>,
+    iconPacks: List<IconPackInfo>,
+    activeIconPackPkg: String?,
+    emulatorOverrides: Map<String, String>,
+    availableEmulators: Map<String, List<Pair<String, String>>>,
+    bgmEnabled: Boolean,
+    bgmStyle: BgmStyle,
+    bgmVolume: Int,
+    launchJingle: Boolean,
     romRootLabel: String?,
+    storageRootsCount: Int,
     deviceWideScan: Boolean,
     allFilesGranted: Boolean,
     scanning: Boolean,
@@ -85,10 +113,17 @@ fun PortalRetroScreen(
     onLaunchGame: (RetroSystemSpec, RetroGame) -> Unit,
     onLaunchApp: (InstalledApp) -> Unit,
     onSelectTheme: (PortalThemePalette) -> Unit,
+    onSelectIconPack: (String?) -> Unit,
+    onCycleEmulator: (RetroSystemSpec) -> Unit,
+    onToggleBgm: () -> Unit,
+    onCycleBgmStyle: () -> Unit,
+    onCycleBgmVolume: () -> Unit,
+    onNextBgmTrack: () -> Unit,
+    onToggleLaunchJingle: () -> Unit,
 ) {
     var activeTab by remember { mutableStateOf(PortalTab.GAMES) }
     var selectedSystem by remember { mutableStateOf<RetroSystemSpec?>(null) }
-    var showingThemes by remember { mutableStateOf(false) }
+    var systemSection by remember { mutableStateOf<SystemSection?>(null) }
 
     var clockText by remember { mutableStateOf(currentClock()) }
     LaunchedEffect(Unit) {
@@ -103,17 +138,14 @@ fun PortalRetroScreen(
 
     val handleBack: () -> Unit = {
         when {
-            showingThemes -> showingThemes = false
+            systemSection != null -> systemSection = null
             selectedSystem != null -> selectedSystem = null
             activeTab != PortalTab.GAMES -> activeTab = PortalTab.GAMES
-            else -> Unit // Never exit the launcher when pressing B/Back on the root screen
+            else -> Unit // Keep launcher open on root screen
         }
     }
 
-    // Intercept system Back & predictive back gesture on Android 14 (RG477M)
-    BackHandler(enabled = true) {
-        handleBack()
-    }
+    BackHandler(enabled = true) { handleBack() }
 
     Box(
         modifier = Modifier
@@ -126,14 +158,14 @@ fun PortalRetroScreen(
                         val tabs = PortalTab.entries
                         activeTab = tabs[(activeTab.ordinal + tabs.size - 1) % tabs.size]
                         selectedSystem = null
-                        showingThemes = false
+                        systemSection = null
                         true
                     }
                     Key.ButtonR1 -> {
                         val tabs = PortalTab.entries
                         activeTab = tabs[(activeTab.ordinal + 1) % tabs.size]
                         selectedSystem = null
-                        showingThemes = false
+                        systemSection = null
                         true
                     }
                     Key.Back, Key.ButtonB, Key.Escape -> {
@@ -144,7 +176,6 @@ fun PortalRetroScreen(
                 }
             }
     ) {
-        // Subtle CRT scanlines matching PortalRetro brick_theme.cpp
         if (palette.scanlines > 0f) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val lineColor = Color.Black.copy(alpha = palette.scanlines)
@@ -157,7 +188,7 @@ fun PortalRetroScreen(
         }
 
         Column(modifier = Modifier.fillMaxSize()) {
-            // PortalRetro header (4:3 1280x960 tuned)
+            // Header
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -188,7 +219,7 @@ fun PortalRetroScreen(
                                 .clickable {
                                     activeTab = tab
                                     selectedSystem = null
-                                    showingThemes = false
+                                    systemSection = null
                                 }
                                 .padding(horizontal = 14.dp, vertical = 7.dp)
                         ) {
@@ -206,19 +237,14 @@ fun PortalRetroScreen(
                 StatusIndicators(palette, deviceStatus, clockText, fontFamily)
             }
 
-            // 4-color PortalRetro accent stripe
+            // 4-color accent stripe
             Column(modifier = Modifier.fillMaxWidth()) {
                 palette.accents.forEach { color ->
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(2.dp)
-                            .background(color.copy(alpha = 0.85f))
-                    )
+                    Box(modifier = Modifier.fillMaxWidth().height(2.dp).background(color.copy(alpha = 0.85f)))
                 }
             }
 
-            // Main content area
+            // Content
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -230,6 +256,7 @@ fun PortalRetroScreen(
                         palette = palette,
                         fontFamily = fontFamily,
                         gamesBySystem = gamesBySystem,
+                        coverPaths = coverPaths,
                         favorites = favorites,
                         recentKeys = recentKeys,
                         onLaunchGame = onLaunchGame,
@@ -257,8 +284,18 @@ fun PortalRetroScreen(
                     PortalTab.SYSTEM -> SystemTab(
                         palette = palette,
                         fontFamily = fontFamily,
-                        showingThemes = showingThemes,
+                        section = systemSection,
+                        onOpenSection = { systemSection = it },
+                        iconPacks = iconPacks,
+                        activeIconPackPkg = activeIconPackPkg,
+                        emulatorOverrides = emulatorOverrides,
+                        availableEmulators = availableEmulators,
+                        bgmEnabled = bgmEnabled,
+                        bgmStyle = bgmStyle,
+                        bgmVolume = bgmVolume,
+                        launchJingle = launchJingle,
                         romRootLabel = romRootLabel,
+                        storageRootsCount = storageRootsCount,
                         deviceWideScan = deviceWideScan,
                         allFilesGranted = allFilesGranted,
                         scanning = scanning,
@@ -266,8 +303,15 @@ fun PortalRetroScreen(
                         scrapeStatus = scrapeStatus,
                         coverCount = coverPaths.size,
                         totalGames = gamesBySystem.values.sumOf { it.size },
-                        onToggleThemes = { showingThemes = !showingThemes },
+                        totalSystems = gamesBySystem.size,
                         onSelectTheme = onSelectTheme,
+                        onSelectIconPack = onSelectIconPack,
+                        onCycleEmulator = onCycleEmulator,
+                        onToggleBgm = onToggleBgm,
+                        onCycleBgmStyle = onCycleBgmStyle,
+                        onCycleBgmVolume = onCycleBgmVolume,
+                        onNextBgmTrack = onNextBgmTrack,
+                        onToggleLaunchJingle = onToggleLaunchJingle,
                         onPickRomFolder = onPickRomFolder,
                         onToggleDeviceWideScan = onToggleDeviceWideScan,
                         onRescanRoms = onRescanRoms,
@@ -276,7 +320,7 @@ fun PortalRetroScreen(
                 }
             }
 
-            // Bottom button-hint bar
+            // Bottom button hints
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -286,9 +330,10 @@ fun PortalRetroScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("L1/R1: Tab", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp)
-                Text("A: Launch", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp)
+                Text("A: Open / Launch", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp)
                 if (activeTab == PortalTab.GAMES && selectedSystem != null) {
                     Text("X: Favorite", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp)
+                    Text("Y: Sort", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp)
                 }
                 Text("B: Back", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp)
                 Spacer(Modifier.weight(1f))
@@ -355,12 +400,7 @@ private fun StatusIndicators(
                         .background(batColor)
                 )
             }
-            Text(
-                "${status.batteryPercent}%",
-                color = if (status.charging) good else palette.text,
-                fontFamily = fontFamily,
-                fontSize = 13.sp,
-            )
+            Text("${status.batteryPercent}%", color = if (status.charging) good else palette.text, fontFamily = fontFamily, fontSize = 13.sp)
         }
     }
 }
@@ -370,6 +410,7 @@ private fun RecentTab(
     palette: PortalThemePalette,
     fontFamily: FontFamily,
     gamesBySystem: Map<String, List<RetroGame>>,
+    coverPaths: Map<String, String>,
     favorites: Set<String>,
     recentKeys: List<String>,
     onLaunchGame: (RetroSystemSpec, RetroGame) -> Unit,
@@ -388,7 +429,7 @@ private fun RecentTab(
     }
 
     if (ordered.isEmpty()) {
-        EmptyHint(palette, fontFamily, "Select a ROM folder in System tab to populate your library.")
+        EmptyHint(palette, fontFamily, "Open System → Library & Storage to scan your ROMs.")
     } else {
         LazyVerticalGrid(
             columns = GridCells.Fixed(4),
@@ -403,6 +444,7 @@ private fun RecentTab(
                     accent = palette.accents[spec.accentIndex % palette.accents.size],
                     title = if (isFav) "★ ${game.title}" else game.title,
                     subtitle = spec.name,
+                    coverPath = coverPaths[game.key],
                     onClick = { onLaunchGame(spec, game) },
                 )
             }
@@ -422,6 +464,9 @@ private fun GamesTab(
     onToggleFavorite: (RetroGame) -> Unit,
     onLaunchGame: (RetroSystemSpec, RetroGame) -> Unit,
 ) {
+    var query by remember(selectedSystem) { mutableStateOf("") }
+    var sortMode by remember(selectedSystem) { mutableStateOf(GameSort.AZ) }
+
     if (selectedSystem == null) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(4),
@@ -441,17 +486,72 @@ private fun GamesTab(
             }
         }
     } else {
-        val list = gamesBySystem[selectedSystem.id].orEmpty()
-        Column(modifier = Modifier.fillMaxSize()) {
-            Text(
-                text = "${selectedSystem.name} (${list.size})",
-                color = palette.text,
-                fontFamily = fontFamily,
-                fontSize = 19.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(bottom = 12.dp),
-            )
-            if (list.isEmpty()) {
+        val raw = gamesBySystem[selectedSystem.id].orEmpty()
+        val filtered = remember(raw, query, sortMode, favorites) {
+            val q = query.trim().lowercase()
+            val base = if (q.isEmpty()) raw else raw.filter { it.title.lowercase().contains(q) || it.fileName.lowercase().contains(q) }
+            when (sortMode) {
+                GameSort.AZ -> base.sortedBy { it.title.lowercase() }
+                GameSort.ZA -> base.sortedByDescending { it.title.lowercase() }
+                GameSort.FAV -> base.sortedWith(compareByDescending<RetroGame> { it.key in favorites }.thenBy { it.title.lowercase() })
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .onPreviewKeyEvent { ev ->
+                    if (ev.type == KeyEventType.KeyDown && ev.key == Key.ButtonY) {
+                        val all = GameSort.entries
+                        sortMode = all[(sortMode.ordinal + 1) % all.size]
+                        true
+                    } else false
+                }
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = "${selectedSystem.name} (${filtered.size})",
+                    color = palette.text,
+                    fontFamily = fontFamily,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.weight(1f))
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    singleLine = true,
+                    placeholder = { Text("Search...", color = palette.dim, fontFamily = fontFamily, fontSize = 12.sp) },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = palette.text,
+                        unfocusedTextColor = palette.text,
+                        focusedBorderColor = palette.accents[3],
+                        unfocusedBorderColor = palette.dim.copy(alpha = 0.4f),
+                        focusedContainerColor = palette.surface,
+                        unfocusedContainerColor = palette.surface,
+                    ),
+                    modifier = Modifier.width(220.dp).height(48.dp),
+                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(palette.radiusDp.dp))
+                        .background(palette.surfaceSelected)
+                        .border(1.dp, palette.accents[3], RoundedCornerShape(palette.radiusDp.dp))
+                        .clickable {
+                            val all = GameSort.entries
+                            sortMode = all[(sortMode.ordinal + 1) % all.size]
+                        }
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                ) {
+                    Text("Sort: ${sortMode.label}", color = palette.text, fontFamily = fontFamily, fontSize = 12.sp)
+                }
+            }
+
+            if (filtered.isEmpty()) {
                 EmptyHint(
                     palette,
                     fontFamily,
@@ -459,7 +559,7 @@ private fun GamesTab(
                 )
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(list) { game ->
+                    items(filtered, key = { it.key }) { game ->
                         val isFav = game.key in favorites
                         RetroListRow(
                             palette = palette,
@@ -540,8 +640,18 @@ private fun AppsTab(
 private fun SystemTab(
     palette: PortalThemePalette,
     fontFamily: FontFamily,
-    showingThemes: Boolean,
+    section: SystemSection?,
+    onOpenSection: (SystemSection) -> Unit,
+    iconPacks: List<IconPackInfo>,
+    activeIconPackPkg: String?,
+    emulatorOverrides: Map<String, String>,
+    availableEmulators: Map<String, List<Pair<String, String>>>,
+    bgmEnabled: Boolean,
+    bgmStyle: BgmStyle,
+    bgmVolume: Int,
+    launchJingle: Boolean,
     romRootLabel: String?,
+    storageRootsCount: Int,
     deviceWideScan: Boolean,
     allFilesGranted: Boolean,
     scanning: Boolean,
@@ -549,24 +659,154 @@ private fun SystemTab(
     scrapeStatus: String?,
     coverCount: Int,
     totalGames: Int,
-    onToggleThemes: () -> Unit,
+    totalSystems: Int,
     onSelectTheme: (PortalThemePalette) -> Unit,
+    onSelectIconPack: (String?) -> Unit,
+    onCycleEmulator: (RetroSystemSpec) -> Unit,
+    onToggleBgm: () -> Unit,
+    onCycleBgmStyle: () -> Unit,
+    onCycleBgmVolume: () -> Unit,
+    onNextBgmTrack: () -> Unit,
+    onToggleLaunchJingle: () -> Unit,
     onPickRomFolder: () -> Unit,
     onToggleDeviceWideScan: () -> Unit,
     onRescanRoms: () -> Unit,
     onScrapeCovers: () -> Unit,
 ) {
-    if (showingThemes) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            Text(
-                "PortalRetro Themes (15)",
-                color = palette.text,
-                fontFamily = fontFamily,
-                fontSize = 19.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(bottom = 12.dp),
-            )
-            LazyVerticalGrid(
+    if (section == null) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            items(SystemSection.entries) { sec ->
+                val dynamicSub = when (sec) {
+                    SystemSection.LIBRARY -> "$totalGames games cached • $storageRootsCount storage(s)"
+                    SystemSection.MEDIA -> "$coverCount covers • BGM: ${if (bgmEnabled) bgmStyle.label else "Off"}"
+                    SystemSection.THEMES -> "Active: ${palette.nameEn}"
+                    SystemSection.ICONS -> {
+                        val name = iconPacks.firstOrNull { it.packageName == activeIconPackPkg }?.label ?: "Default"
+                        "$name (${iconPacks.size} pack(s) found)"
+                    }
+                    SystemSection.EMULATORS -> "ARMSX2 (PS2), Dolphin, Azahar, RetroArch..."
+                    SystemSection.ABOUT -> "Anbernic RG477M • 4:3 • RetroPortal 0.1.0"
+                }
+                RetroCard(
+                    palette = palette,
+                    fontFamily = fontFamily,
+                    accent = palette.accents[sec.accentIdx % palette.accents.size],
+                    title = sec.title,
+                    subtitle = dynamicSub,
+                    onClick = { onOpenSection(sec) },
+                )
+            }
+        }
+        return
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        Text(
+            section.title,
+            color = palette.text,
+            fontFamily = fontFamily,
+            fontSize = 19.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(bottom = 12.dp),
+        )
+        when (section) {
+            SystemSection.LIBRARY -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                item {
+                    val sub = when {
+                        deviceWideScan && allFilesGranted -> "ON • Scans internal storage + SD card recursively (3 levels)"
+                        deviceWideScan -> "Permission needed • Tap/press A to grant All Files Access"
+                        else -> "OFF • Tap/press A to scan internal storage & SD card (3 levels)"
+                    }
+                    RetroListRow(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        title = "Device-wide ROM Scan (incl. SD Card): ${if (deviceWideScan) "ON" else "OFF"}",
+                        subtitle = sub,
+                        onClick = onToggleDeviceWideScan,
+                    )
+                }
+                item {
+                    RetroListRow(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        title = "ROMs Folder (Manual / SAF)",
+                        subtitle = romRootLabel ?: "Not selected — choose a specific Roms folder",
+                        onClick = onPickRomFolder,
+                    )
+                }
+                item {
+                    RetroListRow(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        title = if (scanning) "Scanning ROMs..." else "Rescan ROMs (recursive, 3 levels)",
+                        subtitle = "Cached: $totalGames games across $totalSystems systems",
+                        onClick = onRescanRoms,
+                    )
+                }
+            }
+
+            SystemSection.MEDIA -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                item {
+                    RetroListRow(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        title = if (scraping) "Scraping Covers..." else "Scrape Boxart Covers (Multilingual)",
+                        subtitle = scrapeStatus ?: "$coverCount covers cached • libretro-thumbnails (DE/EN/FR/ES/IT/PL)",
+                        onClick = onScrapeCovers,
+                    )
+                }
+                item {
+                    RetroListRow(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        title = "Background Music: ${if (bgmEnabled) "ON" else "OFF"}",
+                        subtitle = "100 original PortalOS tracks + custom /BGM/ folder",
+                        onClick = onToggleBgm,
+                    )
+                }
+                item {
+                    RetroListRow(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        title = "Music Style: ${bgmStyle.label}",
+                        subtitle = "Tap / press A to cycle (Zen, 16Bit, GB/GBC, PSX, All, Own BGM/)",
+                        onClick = onCycleBgmStyle,
+                    )
+                }
+                item {
+                    RetroListRow(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        title = "Music Volume: $bgmVolume / 10",
+                        subtitle = "Tap / press A to adjust background music volume",
+                        onClick = onCycleBgmVolume,
+                    )
+                }
+                item {
+                    RetroListRow(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        title = "Next Track",
+                        subtitle = "Skip to another random track in the current style",
+                        onClick = onNextBgmTrack,
+                    )
+                }
+                item {
+                    RetroListRow(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        title = "Game Launch Sound: ${if (launchJingle) "ON" else "OFF"}",
+                        subtitle = "Plays PortalRetro retro_launch.wav when starting a game",
+                        onClick = onToggleLaunchJingle,
+                    )
+                }
+            }
+
+            SystemSection.THEMES -> LazyVerticalGrid(
                 columns = GridCells.Fixed(3),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -603,58 +843,71 @@ private fun SystemTab(
                     }
                 }
             }
-        }
-    } else {
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            item {
-                val sub = when {
-                    deviceWideScan && allFilesGranted -> "ON • Scans internal storage + SD card recursively (3 levels)"
-                    deviceWideScan -> "Permission needed • Tap/press A to grant All Files Access"
-                    else -> "OFF • Tap/press A to scan internal storage & SD card (3 levels)"
+
+            SystemSection.ICONS -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                item {
+                    RetroListRow(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        title = if (activeIconPackPkg == null) "✓ Default Android Icons" else "Default Android Icons",
+                        subtitle = "Use each app's built-in launcher icon",
+                        onClick = { onSelectIconPack(null) },
+                    )
                 }
-                RetroListRow(
-                    palette = palette,
-                    fontFamily = fontFamily,
-                    title = "Device-wide ROM Scan (incl. SD Card): ${if (deviceWideScan) "ON" else "OFF"}",
-                    subtitle = sub,
-                    onClick = onToggleDeviceWideScan,
-                )
+                if (iconPacks.isEmpty()) {
+                    item {
+                        RetroListRow(
+                            palette = palette,
+                            fontFamily = fontFamily,
+                            title = "No icon packs installed yet",
+                            subtitle = "Install any ADW / Nova / Lawnchair icon pack (e.g. Whicons, Delta, Viral, CandyCons)",
+                            onClick = {},
+                        )
+                    }
+                } else {
+                    items(iconPacks) { pack ->
+                        val active = pack.packageName == activeIconPackPkg
+                        RetroListRow(
+                            palette = palette,
+                            fontFamily = fontFamily,
+                            title = if (active) "✓ ${pack.label}" else pack.label,
+                            subtitle = pack.packageName,
+                            onClick = { onSelectIconPack(pack.packageName) },
+                        )
+                    }
+                }
             }
-            item {
-                RetroListRow(
-                    palette = palette,
-                    fontFamily = fontFamily,
-                    title = "ROMs Folder (Manual)",
-                    subtitle = romRootLabel ?: "Not selected — tap/press A to choose your SD card Roms folder",
-                    onClick = onPickRomFolder,
-                )
+
+            SystemSection.EMULATORS -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(RetroSystems.all) { spec ->
+                    val options = availableEmulators[spec.id].orEmpty()
+                    val chosenPkg = emulatorOverrides[spec.id]
+                    val chosenLabel = options.firstOrNull { it.first == chosenPkg }?.second
+                        ?: options.firstOrNull()?.second
+                        ?: "Not installed"
+                    RetroListRow(
+                        palette = palette,
+                        fontFamily = fontFamily,
+                        title = "${spec.name} → $chosenLabel",
+                        subtitle = if (options.size > 1) "Tap/A to switch (${options.size} installed)" else "Installed options: ${options.size}",
+                        onClick = { onCycleEmulator(spec) },
+                    )
+                }
             }
-            item {
-                RetroListRow(
-                    palette = palette,
-                    fontFamily = fontFamily,
-                    title = if (scanning) "Scanning ROMs..." else "Rescan ROMs (recursive, 3 levels)",
-                    subtitle = "Total games cached: $totalGames • PS2 uses ARMSX2",
-                    onClick = onRescanRoms,
-                )
-            }
-            item {
-                RetroListRow(
-                    palette = palette,
-                    fontFamily = fontFamily,
-                    title = if (scraping) "Scraping Covers..." else "Scrape Boxart Covers (Multilingual)",
-                    subtitle = scrapeStatus ?: "$coverCount covers cached • libretro-thumbnails (DE/EN/FR/ES/IT/PL)",
-                    onClick = onScrapeCovers,
-                )
-            }
-            item {
-                RetroListRow(
-                    palette = palette,
-                    fontFamily = fontFamily,
-                    title = "Theme: ${palette.nameEn}",
-                    subtitle = "Choose from all 15 original PortalRetro themes",
-                    onClick = onToggleThemes,
-                )
+
+            SystemSection.ABOUT -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                item {
+                    RetroListRow(palette, fontFamily, "RetroPortal Android v0.1.0", "PortalRetro-inspired Android HOME launcher for Anbernic RG477M", onClick = {})
+                }
+                item {
+                    RetroListRow(palette, fontFamily, "Library Cache", "$totalGames games across $totalSystems systems • $coverCount covers cached", onClick = {})
+                }
+                item {
+                    RetroListRow(palette, fontFamily, "Storage Volumes", "$storageRootsCount detected • All Files Access: ${if (allFilesGranted) "Granted" else "Not granted"}", onClick = {})
+                }
+                item {
+                    RetroListRow(palette, fontFamily, "PS2 Default Emulator", "ARMSX2 (come.nanodata.armsx2 / com.emulator.armsx2)", onClick = {})
+                }
             }
         }
     }
@@ -667,14 +920,22 @@ private fun RetroCard(
     accent: Color,
     title: String,
     subtitle: String,
+    coverPath: String? = null,
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(palette.radiusDp.dp)
+    val coverBitmap by produceState<Bitmap?>(initialValue = null, key1 = coverPath) {
+        value = if (coverPath != null) {
+            withContext(Dispatchers.IO) {
+                runCatching { BitmapFactory.decodeFile(coverPath) }.getOrNull()
+            }
+        } else null
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(98.dp)
+            .height(104.dp)
             .clip(shape)
             .background(if (focused) palette.surfaceSelected else palette.surface)
             .border(
@@ -687,27 +948,24 @@ private fun RetroCard(
             .clickable(onClick = onClick)
     ) {
         Box(modifier = Modifier.fillMaxWidth().height(4.dp).background(accent.copy(alpha = if (focused) 1f else 0.7f)))
-        Column(
+        Row(
             modifier = Modifier.fillMaxSize().padding(12.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                title,
-                color = palette.text,
-                fontFamily = fontFamily,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                subtitle,
-                color = palette.sub,
-                fontFamily = fontFamily,
-                fontSize = 11.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (coverBitmap != null) {
+                Image(
+                    bitmap = coverBitmap!!.asImageBitmap(),
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(56.dp).clip(RoundedCornerShape(6.dp)),
+                )
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.SpaceBetween) {
+                Text(title, color = palette.text, fontFamily = fontFamily, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(4.dp))
+                Text(subtitle, color = palette.sub, fontFamily = fontFamily, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
         }
     }
 }
@@ -754,9 +1012,7 @@ private fun RetroListRow(
                 bitmap = coverBitmap!!.asImageBitmap(),
                 contentDescription = title,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(RoundedCornerShape(6.dp)),
+                modifier = Modifier.size(46.dp).clip(RoundedCornerShape(6.dp)),
             )
         }
         Column(modifier = Modifier.weight(1f)) {
