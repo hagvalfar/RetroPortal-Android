@@ -1,5 +1,7 @@
 package com.portalos.retroportal.ui.screens
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -26,6 +28,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.layout.ContentScale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -61,6 +66,7 @@ fun PortalRetroScreen(
     palette: PortalThemePalette,
     deviceStatus: DeviceStatus,
     gamesBySystem: Map<String, List<RetroGame>>,
+    coverPaths: Map<String, String>,
     favorites: Set<String>,
     recentKeys: List<String>,
     installedApps: List<InstalledApp>,
@@ -68,10 +74,13 @@ fun PortalRetroScreen(
     deviceWideScan: Boolean,
     allFilesGranted: Boolean,
     scanning: Boolean,
+    scraping: Boolean,
+    scrapeStatus: String?,
     statusMessage: String?,
     onPickRomFolder: () -> Unit,
     onToggleDeviceWideScan: () -> Unit,
     onRescanRoms: () -> Unit,
+    onScrapeCovers: () -> Unit,
     onToggleFavorite: (RetroGame) -> Unit,
     onLaunchGame: (RetroSystemSpec, RetroGame) -> Unit,
     onLaunchApp: (InstalledApp) -> Unit,
@@ -230,6 +239,7 @@ fun PortalRetroScreen(
                         palette = palette,
                         fontFamily = fontFamily,
                         gamesBySystem = gamesBySystem,
+                        coverPaths = coverPaths,
                         favorites = favorites,
                         selectedSystem = selectedSystem,
                         onSelectSystem = { selectedSystem = it },
@@ -252,12 +262,16 @@ fun PortalRetroScreen(
                         deviceWideScan = deviceWideScan,
                         allFilesGranted = allFilesGranted,
                         scanning = scanning,
+                        scraping = scraping,
+                        scrapeStatus = scrapeStatus,
+                        coverCount = coverPaths.size,
                         totalGames = gamesBySystem.values.sumOf { it.size },
                         onToggleThemes = { showingThemes = !showingThemes },
                         onSelectTheme = onSelectTheme,
                         onPickRomFolder = onPickRomFolder,
                         onToggleDeviceWideScan = onToggleDeviceWideScan,
                         onRescanRoms = onRescanRoms,
+                        onScrapeCovers = onScrapeCovers,
                     )
                 }
             }
@@ -401,6 +415,7 @@ private fun GamesTab(
     palette: PortalThemePalette,
     fontFamily: FontFamily,
     gamesBySystem: Map<String, List<RetroGame>>,
+    coverPaths: Map<String, String>,
     favorites: Set<String>,
     selectedSystem: RetroSystemSpec?,
     onSelectSystem: (RetroSystemSpec) -> Unit,
@@ -451,6 +466,7 @@ private fun GamesTab(
                             fontFamily = fontFamily,
                             title = if (isFav) "★ ${game.title}" else game.title,
                             subtitle = game.fileName,
+                            coverPath = coverPaths[game.key],
                             onKeyEvent = { ev ->
                                 if (ev.type == KeyEventType.KeyDown && ev.key == Key.ButtonX) {
                                     onToggleFavorite(game)
@@ -529,12 +545,16 @@ private fun SystemTab(
     deviceWideScan: Boolean,
     allFilesGranted: Boolean,
     scanning: Boolean,
+    scraping: Boolean,
+    scrapeStatus: String?,
+    coverCount: Int,
     totalGames: Int,
     onToggleThemes: () -> Unit,
     onSelectTheme: (PortalThemePalette) -> Unit,
     onPickRomFolder: () -> Unit,
     onToggleDeviceWideScan: () -> Unit,
     onRescanRoms: () -> Unit,
+    onScrapeCovers: () -> Unit,
 ) {
     if (showingThemes) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -614,8 +634,17 @@ private fun SystemTab(
                     palette = palette,
                     fontFamily = fontFamily,
                     title = if (scanning) "Scanning ROMs..." else "Rescan ROMs (recursive, 3 levels)",
-                    subtitle = "Total games found: $totalGames • PS2 uses ARMSX2",
+                    subtitle = "Total games cached: $totalGames • PS2 uses ARMSX2",
                     onClick = onRescanRoms,
+                )
+            }
+            item {
+                RetroListRow(
+                    palette = palette,
+                    fontFamily = fontFamily,
+                    title = if (scraping) "Scraping Covers..." else "Scrape Boxart Covers (Multilingual)",
+                    subtitle = scrapeStatus ?: "$coverCount covers cached • libretro-thumbnails (DE/EN/FR/ES/IT/PL)",
+                    onClick = onScrapeCovers,
                 )
             }
             item {
@@ -689,12 +718,20 @@ private fun RetroListRow(
     fontFamily: FontFamily,
     title: String,
     subtitle: String,
+    coverPath: String? = null,
     onKeyEvent: ((KeyEvent) -> Boolean)? = null,
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(palette.radiusDp.dp)
-    Column(
+    val coverBitmap by produceState<Bitmap?>(initialValue = null, key1 = coverPath) {
+        value = if (coverPath != null) {
+            withContext(Dispatchers.IO) {
+                runCatching { BitmapFactory.decodeFile(coverPath) }.getOrNull()
+            }
+        } else null
+    }
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
@@ -708,11 +745,25 @@ private fun RetroListRow(
             .let { mod -> if (onKeyEvent != null) mod.onPreviewKeyEvent(onKeyEvent) else mod }
             .focusable()
             .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(title, color = palette.text, fontFamily = fontFamily, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.height(2.dp))
-        Text(subtitle, color = palette.sub, fontFamily = fontFamily, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (coverBitmap != null) {
+            Image(
+                bitmap = coverBitmap!!.asImageBitmap(),
+                contentDescription = title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .size(46.dp)
+                    .clip(RoundedCornerShape(6.dp)),
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, color = palette.text, fontFamily = fontFamily, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(2.dp))
+            Text(subtitle, color = palette.sub, fontFamily = fontFamily, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
     }
 }
 

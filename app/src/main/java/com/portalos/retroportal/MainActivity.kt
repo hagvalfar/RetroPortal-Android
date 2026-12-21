@@ -22,8 +22,10 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import com.portalos.retroportal.data.AppLauncher
+import com.portalos.retroportal.data.CoverScraper
 import com.portalos.retroportal.data.InstalledApp
 import com.portalos.retroportal.data.RetroGame
+import com.portalos.retroportal.data.RomCache
 import com.portalos.retroportal.data.RomScanner
 import com.portalos.retroportal.ui.screens.DeviceStatus
 import com.portalos.retroportal.ui.screens.PortalRetroScreen
@@ -39,6 +41,9 @@ class MainActivity : ComponentActivity() {
     private var deviceWideScan = mutableStateOf(false)
     private var allFilesGranted = mutableStateOf(false)
     private var gamesBySystem = mutableStateOf<Map<String, List<RetroGame>>>(emptyMap())
+    private var coverPaths = mutableStateOf<Map<String, String>>(emptyMap())
+    private var scraping = mutableStateOf(false)
+    private var scrapeStatus = mutableStateOf<String?>(null)
     private var favorites = mutableStateOf<Set<String>>(emptySet())
     private var recentKeys = mutableStateOf<List<String>>(emptyList())
     private var installedApps = mutableStateOf<List<InstalledApp>>(emptyList())
@@ -87,7 +92,19 @@ class MainActivity : ComponentActivity() {
         }
         installedApps.value = AppLauncher.loadInstalledApps(this)
         deviceStatus.value = readDeviceStatus()
-        if ((deviceWideScan.value && allFilesGranted.value) || romTreeUri.value != null) scanLibrary()
+
+        // Load cached ROM library immediately on boot; only scan when cache is empty.
+        lifecycleScope.launch {
+            val cached = RomCache.load(this@MainActivity)
+            if (cached.isNotEmpty()) {
+                gamesBySystem.value = cached
+                coverPaths.value = CoverScraper.existingCoverPaths(this@MainActivity, cached)
+                val total = cached.values.sumOf { it.size }
+                statusMessage.value = "Loaded $total cached games"
+            } else if ((deviceWideScan.value && allFilesGranted.value) || romTreeUri.value != null) {
+                scanLibrary()
+            }
+        }
 
         lifecycleScope.launch {
             while (true) {
@@ -101,6 +118,7 @@ class MainActivity : ComponentActivity() {
                 palette = activeTheme.value,
                 deviceStatus = deviceStatus.value,
                 gamesBySystem = gamesBySystem.value,
+                coverPaths = coverPaths.value,
                 favorites = favorites.value,
                 recentKeys = recentKeys.value,
                 installedApps = installedApps.value,
@@ -108,10 +126,13 @@ class MainActivity : ComponentActivity() {
                 deviceWideScan = deviceWideScan.value,
                 allFilesGranted = allFilesGranted.value,
                 scanning = scanning.value,
+                scraping = scraping.value,
+                scrapeStatus = scrapeStatus.value,
                 statusMessage = statusMessage.value,
                 onPickRomFolder = { pickRomFolder.launch(null) },
                 onToggleDeviceWideScan = { toggleDeviceWideScan() },
                 onRescanRoms = { scanLibrary() },
+                onScrapeCovers = { startCoverScrape() },
                 onToggleFavorite = { game ->
                     val next = favorites.value.toMutableSet()
                     if (!next.add(game.key)) next.remove(game.key)
@@ -219,6 +240,29 @@ class MainActivity : ComponentActivity() {
         return DeviceStatus(batteryPercent = pct, charging = charging, wifiBars = wifiBars)
     }
 
+    private fun startCoverScrape() {
+        if (scraping.value) return
+        val library = gamesBySystem.value
+        if (library.isEmpty()) {
+            statusMessage.value = "Scan ROMs first before scraping covers"
+            return
+        }
+        scraping.value = true
+        scrapeStatus.value = "Starting cover scraper..."
+        lifecycleScope.launch {
+            val found = CoverScraper.scrapeMissing(this@MainActivity, library) { done, total, got, title ->
+                runOnUiThread {
+                    scrapeStatus.value = "Scraping $done/$total (found $got): $title"
+                }
+            }
+            coverPaths.value = CoverScraper.existingCoverPaths(this@MainActivity, library)
+            scraping.value = false
+            val totalCovers = coverPaths.value.size
+            scrapeStatus.value = "Done: +$found new covers ($totalCovers total)"
+            statusMessage.value = scrapeStatus.value
+        }
+    }
+
     private fun scanLibrary() {
         if (deviceWideScan.value && hasAllFilesAccess()) {
             scanning.value = true
@@ -226,9 +270,11 @@ class MainActivity : ComponentActivity() {
             lifecycleScope.launch {
                 val (found, storageCount) = RomScanner.scanDeviceWide(this@MainActivity)
                 gamesBySystem.value = found
+                RomCache.save(this@MainActivity, found)
+                coverPaths.value = CoverScraper.existingCoverPaths(this@MainActivity, found)
                 scanning.value = false
                 val total = found.values.sumOf { it.size }
-                statusMessage.value = "Found $total games across ${found.size} systems ($storageCount storage${if (storageCount == 1) "" else "s"})"
+                statusMessage.value = "Saved $total games across ${found.size} systems ($storageCount storage${if (storageCount == 1) "" else "s"})"
             }
             return
         }
@@ -238,9 +284,11 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             val found = RomScanner.scanRoot(this@MainActivity, uri)
             gamesBySystem.value = found
+            RomCache.save(this@MainActivity, found)
+            coverPaths.value = CoverScraper.existingCoverPaths(this@MainActivity, found)
             scanning.value = false
             val total = found.values.sumOf { it.size }
-            statusMessage.value = "Found $total games across ${found.size} systems"
+            statusMessage.value = "Saved $total games across ${found.size} systems"
         }
     }
 
