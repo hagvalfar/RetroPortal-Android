@@ -34,6 +34,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -250,7 +254,10 @@ fun PortalRetroScreen(
         detailGame,
         showOnboarding,
     ) {
-        if (!showOnboarding) {
+        // Overlays place their own initial focus (see Modifier.overlayFocusTrap); moving focus to
+        // "Next" here would land on a tile behind the overlay.
+        val overlayOpen = showQuickSettings || showGlobalSearch || detailGame != null
+        if (!showOnboarding && !overlayOpen) {
             delay(60L)
             focusManager.clearFocus(force = true)
             focusManager.moveFocus(FocusDirection.Next)
@@ -311,6 +318,7 @@ fun PortalRetroScreen(
             android.view.KeyEvent.KEYCODE_BUTTON_SELECT -> {
                 tick()
                 showQuickSettings = false
+                detailGame = null
                 showGlobalSearch = !showGlobalSearch
                 true
             }
@@ -318,11 +326,14 @@ fun PortalRetroScreen(
                 if (!showOnboarding) {
                     tick()
                     showGlobalSearch = false
+                    detailGame = null
                     showQuickSettings = !showQuickSettings
                     true
                 } else false
             }
             android.view.KeyEvent.KEYCODE_BUTTON_R2 -> {
+                showQuickSettings = false
+                showGlobalSearch = false
                 launchRandomGame()
                 true
             }
@@ -376,6 +387,8 @@ fun PortalRetroScreen(
             .background(Brush.verticalGradient(listOf(palette.bgTop, palette.bgBottom)))
             .onPreviewKeyEvent { ev ->
                 if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                // The setup wizard handles Back/B itself (step back instead of leaving).
+                if (showOnboarding) return@onPreviewKeyEvent false
                 when (ev.key) {
                     Key.Back, Key.Escape, backKey -> {
                         handleBack()
@@ -3153,6 +3166,7 @@ private fun GlobalSearchOverlay(
     onPickApp: (InstalledApp) -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
+    val searchFieldFocus = remember { FocusRequester() }
     val q = query.trim().lowercase()
 
     val gameHits = remember(q, gamesBySystem) {
@@ -3184,6 +3198,7 @@ private fun GlobalSearchOverlay(
                 .clip(RoundedCornerShape(16.dp))
                 .background(palette.bgTop)
                 .border(2.dp, palette.accents[3], RoundedCornerShape(16.dp))
+                .overlayFocusTrap(searchFieldFocus)
                 .focusProperties { canFocus = false }
                 .clickable {}
                 .padding(20.dp),
@@ -3206,7 +3221,7 @@ private fun GlobalSearchOverlay(
                     focusedContainerColor = palette.surface,
                     unfocusedContainerColor = palette.surface,
                 ),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().focusRequester(searchFieldFocus),
             )
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
                 if (q.isEmpty()) {
@@ -3260,6 +3275,7 @@ private fun GameDetailOverlay(
             withContext(Dispatchers.IO) { runCatching { BitmapFactory.decodeFile(coverPath) }.getOrNull() }
         } else null
     }
+    val playFocus = remember { FocusRequester() }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -3275,6 +3291,7 @@ private fun GameDetailOverlay(
                 .clip(RoundedCornerShape(18.dp))
                 .background(palette.bgTop)
                 .border(2.5.dp, palette.accents[spec.accentIndex % palette.accents.size], RoundedCornerShape(18.dp))
+                .overlayFocusTrap(playFocus)
                 .focusProperties { canFocus = false }
                 .clickable {}
                 .padding(22.dp),
@@ -3314,6 +3331,7 @@ private fun GameDetailOverlay(
                         bold = true,
                         horizontalPad = 20,
                         verticalPad = 10,
+                        modifier = Modifier.focusRequester(playFocus),
                         onClick = onLaunch,
                     )
                     FocusableChip(
@@ -3381,23 +3399,27 @@ private fun FocusableChip(
     horizontalPad: Int = 14,
     verticalPad: Int = 10,
     fontSize: Int = 13,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused) 1.035f else 1f, tween(100), label = "chipScale")
     val shape = RoundedCornerShape(palette.radiusDp.dp.coerceAtMost(10.dp))
+    // On an accent-colored chip (e.g. "Play") an accent focus frame would be invisible.
+    val focusColor = if (bgColor == palette.accents[3]) palette.text else palette.accents[3]
     Box(
-        modifier = Modifier
+        modifier = modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(shape)
             .background(bgColor)
             .border(
                 width = if (focused) 3.dp else 1.dp,
-                color = if (focused) palette.accents[3] else palette.dim.copy(alpha = 0.35f),
+                color = if (focused) focusColor else palette.dim.copy(alpha = 0.35f),
                 shape = shape,
             )
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
+            // clickable is focusable itself; a separate .focusable() would be a second, outer focus
+            // target that takes requestFocus() but never sees the A/Enter press.
             .clickable(onClick = onClick)
             .padding(horizontal = horizontalPad.dp, vertical = verticalPad.dp)
     ) {
@@ -3411,6 +3433,23 @@ private fun FocusableChip(
             softWrap = false,
         )
     }
+}
+
+/**
+ * Keeps D-pad focus inside an overlay card (it can't wander to the screen behind the scrim)
+ * and moves focus to [initialFocus] when the overlay opens.
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+private fun Modifier.overlayFocusTrap(initialFocus: FocusRequester): Modifier {
+    LaunchedEffect(initialFocus) {
+        // Let the overlay finish its first layout before focusing.
+        delay(50L)
+        runCatching { initialFocus.requestFocus() }
+    }
+    return this
+        .focusProperties { exit = { FocusRequester.Cancel } }
+        .focusGroup()
 }
 
 private fun currentClock(): String = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
@@ -3450,8 +3489,10 @@ private fun SetupWizardOverlay(
     val shape = RoundedCornerShape(palette.radiusDp.dp)
     val pillRadius = if (palette.pixel) 0.dp else 999.dp
 
+    // Back/B goes one step back; on the first step it does nothing so setup isn't skipped by accident.
+    val wizardBackKey = if (swapButtons) Key.ButtonA else Key.ButtonB
     BackHandler(enabled = true) {
-        if (step > 0) step-- else onFinish()
+        if (step > 0) step--
     }
 
     Box(
@@ -3461,8 +3502,8 @@ private fun SetupWizardOverlay(
             .onPreviewKeyEvent { ev ->
                 if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 when (ev.key) {
-                    Key.Back, Key.ButtonB, Key.Escape -> {
-                        if (step > 0) step-- else onFinish()
+                    Key.Back, Key.Escape, wizardBackKey -> {
+                        if (step > 0) step--
                         true
                     }
                     else -> false
@@ -3907,6 +3948,7 @@ private fun QuickSettingsOverlay(
 
     val cardShape = RoundedCornerShape(palette.radiusDp.dp)
     val pillShape = RoundedCornerShape(if (palette.pixel) 0.dp else 999.dp)
+    val firstTileFocus = remember { FocusRequester() }
 
     Box(
         modifier = Modifier
@@ -3923,6 +3965,7 @@ private fun QuickSettingsOverlay(
                 .clip(cardShape)
                 .background(Brush.verticalGradient(listOf(palette.bgTop, palette.bgBottom)))
                 .border(2.5.dp, palette.accents[3], cardShape)
+                .overlayFocusTrap(firstTileFocus)
                 .focusProperties { canFocus = false }
                 .clickable {}
         ) {
@@ -3989,7 +4032,7 @@ private fun QuickSettingsOverlay(
                         iconRes = R.drawable.ic_ui_wifi,
                         label = wifiLabel,
                         active = wifiOn,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(1f).focusRequester(firstTileFocus),
                         onClick = onOpenWifi,
                     )
                     QsWideTile(
@@ -4239,7 +4282,8 @@ private fun QsWideTile(
                 shape = shape,
             )
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
+            // clickable is focusable itself; a separate .focusable() would be a second, outer focus
+            // target that takes requestFocus() but never sees the A/Enter press.
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -4297,7 +4341,8 @@ private fun QsLabelTile(
                 shape = shape,
             )
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
+            // clickable is focusable itself; a separate .focusable() would be a second, outer focus
+            // target that takes requestFocus() but never sees the A/Enter press.
             .clickable(onClick = onClick)
             .padding(horizontal = 6.dp, vertical = 5.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),

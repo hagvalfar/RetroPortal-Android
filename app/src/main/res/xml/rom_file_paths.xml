@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Internal shared storage (/storage/emulated/0) -->
+    <external-path name="internal" path="." />
+    <!-- Removable SD cards live under /storage/XXXX-XXXX, outside external-path -->
+    <root-path name="storage" path="/storage" />
+</paths>

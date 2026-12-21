@@ -59,6 +59,27 @@
             </intent-filter>
         </activity>
 
+        <!-- Invisible screen-capture consent trampoline for the in-game overlay.
+             Own empty task affinity: finishing it returns to the game, not to the launcher. -->
+        <activity
+            android:name=".overlay.CaptureConsentActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:launchMode="singleInstance"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
+        <!-- Shares ROM files found by the device-wide scan with emulators as content:// URIs -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/rom_file_paths" />
+        </provider>
+
         <service
             android:name=".overlay.InGameOverlayService"
             android:exported="false"

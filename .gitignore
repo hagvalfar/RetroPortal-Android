@@ -9,3 +9,5 @@ app/build/
 *.aab
 *.keystore
 *.jks
+
+keystore.properties

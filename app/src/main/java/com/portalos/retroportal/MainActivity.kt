@@ -114,6 +114,8 @@ class MainActivity : ComponentActivity() {
     private var rgbEffect = mutableIntStateOf(3)
     private var rgbBrightness = mutableIntStateOf(50)
     private var hasRoot = mutableStateOf(false)
+    private var rootChecked = false
+    private var pendingQuickScreenshot = false
 
     private val requestScreenCapture =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
@@ -121,12 +123,18 @@ class MainActivity : ComponentActivity() {
                 ScreenCaptureHelper.storePermission(res.resultCode, res.data)
                 hasCapturePerm.value = true
                 if (overlayEnabled.value && Settings.canDrawOverlays(this)) {
+                    // Restart so the foreground service also gets the mediaProjection type.
                     InGameOverlayService.start(this)
                 }
-                statusMessage.value = "Screen Capture ready (Screenshot & Video)"
+                if (pendingQuickScreenshot) {
+                    InGameOverlayService.screenshot(this)
+                } else {
+                    statusMessage.value = "Screen Capture ready (Screenshot & Video)"
+                }
             } else {
                 statusMessage.value = "Screen Capture cancelled"
             }
+            pendingQuickScreenshot = false
         }
 
     private val requestLegacyStorage =
@@ -198,10 +206,6 @@ class MainActivity : ComponentActivity() {
         canDrawOverlays.value = Settings.canDrawOverlays(this)
         canWriteSysSettings.value = Rg477mHardware.canWriteSettings(this)
         hasCapturePerm.value = ScreenCaptureHelper.hasPermission()
-        hasRoot.value = Rg477mHardware.isDeviceRooted()
-        if (hasRoot.value) {
-            statusMessage.value = "Root detected — RGB control enabled in Settings & Control Center"
-        }
         rgbEnabled.value = Rg477mHardware.readRgbEnabled(this)
         rgbEffect.intValue = Rg477mHardware.readRgbEffect(this)
         rgbBrightness.intValue = Rg477mHardware.readRgbBrightness(this)
@@ -687,13 +691,13 @@ class MainActivity : ComponentActivity() {
                     }
                 },
                 onTakeQuickScreenshot = {
+                    // Capture runs inside the overlay foreground service (required for MediaProjection).
                     if (!ScreenCaptureHelper.hasPermission()) {
+                        pendingQuickScreenshot = true
                         val mgr = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                         requestScreenCapture.launch(mgr.createScreenCaptureIntent())
                     } else {
-                        ScreenCaptureHelper.takeScreenshot(this) { _, msg ->
-                            statusMessage.value = msg
-                        }
+                        InGameOverlayService.screenshot(this)
                     }
                 },
                 onRegisterKeyHandler = { handler -> globalKeyHandler = handler },
@@ -728,10 +732,7 @@ class MainActivity : ComponentActivity() {
         canDrawOverlays.value = Settings.canDrawOverlays(this)
         canWriteSysSettings.value = Rg477mHardware.canWriteSettings(this)
         hasCapturePerm.value = ScreenCaptureHelper.hasPermission()
-        hasRoot.value = Rg477mHardware.isDeviceRooted()
-        if (hasRoot.value) {
-            statusMessage.value = "Root detected — RGB control enabled in Settings & Control Center"
-        }
+        checkRootOnce()
         rgbEnabled.value = Rg477mHardware.readRgbEnabled(this)
         rgbEffect.intValue = Rg477mHardware.readRgbEffect(this)
         rgbBrightness.intValue = Rg477mHardware.readRgbBrightness(this)
@@ -744,6 +745,20 @@ class MainActivity : ComponentActivity() {
         allFilesGranted.value = granted
         if (deviceWideScan.value && granted && !wasGranted) {
             scanLibrary()
+        }
+    }
+
+    /**
+     * Root detection spawns a process, so it runs once per app start and off the main thread
+     * (it used to run on every onResume, i.e. every return from a game, and repeat its status message).
+     */
+    private fun checkRootOnce() {
+        if (rootChecked) return
+        rootChecked = true
+        lifecycleScope.launch {
+            val rooted = withContext(Dispatchers.IO) { Rg477mHardware.isDeviceRooted() }
+            hasRoot.value = rooted
+            if (rooted) statusMessage.value = "Root detected — RGB control enabled in Settings & Control Center"
         }
     }
 

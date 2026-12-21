@@ -124,8 +124,14 @@ object Rg477mHardware {
     /**
      * Checks if root (su) is available on this device.
      * Direct hardware RGB LED control is only exposed when rooted.
+     * The result is cached: the check spawns a process, and the overlay asks on every panel open.
      */
-    fun isDeviceRooted(): Boolean {
+    @Volatile
+    private var rootedCache: Boolean? = null
+
+    fun isDeviceRooted(): Boolean = rootedCache ?: detectRoot().also { rootedCache = it }
+
+    private fun detectRoot(): Boolean {
         val paths = listOf(
             "/system/bin/su",
             "/system/xbin/su",

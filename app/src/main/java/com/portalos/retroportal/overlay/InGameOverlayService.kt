@@ -11,6 +11,7 @@ import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -18,6 +19,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
@@ -48,6 +50,8 @@ class InGameOverlayService : Service() {
         const val ACTION_TOGGLE_PANEL = "com.portalos.retroportal.overlay.TOGGLE"
         const val ACTION_SHOW_PANEL = "com.portalos.retroportal.overlay.SHOW"
         const val ACTION_TOGGLE_HUD = "com.portalos.retroportal.overlay.TOGGLE_HUD"
+        const val ACTION_SCREENSHOT = "com.portalos.retroportal.overlay.SCREENSHOT"
+        const val ACTION_CAPTURE_GRANTED = "com.portalos.retroportal.overlay.CAPTURE_GRANTED"
 
         private const val CHANNEL_ID = "retroportal_overlay"
         private const val NOTIF_ID = 7701
@@ -68,6 +72,20 @@ class InGameOverlayService : Service() {
 
         fun stop(context: Context) {
             context.startService(Intent(context, InGameOverlayService::class.java).setAction(ACTION_STOP))
+        }
+
+        /**
+         * Takes a screenshot from inside this service: on Android 10+ a MediaProjection may only be used
+         * while a mediaProjection foreground service runs. Works without the overlay permission; if the
+         * overlay itself is off, the service stops again once the screenshot is saved.
+         */
+        fun screenshot(context: Context) {
+            val i = Intent(context, InGameOverlayService::class.java).setAction(ACTION_SCREENSHOT)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(i)
+            } else {
+                context.startService(i)
+            }
         }
 
         fun togglePanel(context: Context) {
@@ -91,6 +109,12 @@ class InGameOverlayService : Service() {
 
     private var hudEnabled = false
     private var panelVisible = false
+    private var focusRingColor = Color.WHITE
+
+    /** The overlay UI (edge handle, HUD) only appears when the user turned the overlay on. */
+    private fun overlayUiEnabled(): Boolean =
+        getSharedPreferences("retroportal", MODE_PRIVATE).getBoolean("overlay_enabled", false) &&
+            Settings.canDrawOverlays(this)
 
     private val hudTick = object : Runnable {
         override fun run() {
@@ -118,8 +142,10 @@ class InGameOverlayService : Service() {
         val prefs = getSharedPreferences("retroportal", MODE_PRIVATE)
         hudEnabled = prefs.getBoolean("overlay_hud_default", false)
         startForegroundSafe()
-        addEdgeHandle()
-        if (hudEnabled) showHud()
+        if (overlayUiEnabled()) {
+            addEdgeHandle()
+            if (hudEnabled) showHud()
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -130,6 +156,21 @@ class InGameOverlayService : Service() {
                 stopSelf()
                 return START_NOT_STICKY
             }
+            ACTION_CAPTURE_GRANTED -> {
+                // Consent was just given from the overlay: run the capture the user asked for.
+                // The delay lets the system dialog disappear so it isn't captured.
+                when (intent.getStringExtra(CaptureConsentActivity.EXTRA_PENDING)) {
+                    CaptureConsentActivity.PENDING_SHOT -> mainHandler.postDelayed({ doScreenshot() }, 600L)
+                    CaptureConsentActivity.PENDING_RECORD -> mainHandler.postDelayed({ doStartRecording() }, 600L)
+                }
+            }
+            ACTION_SCREENSHOT -> {
+                ScreenCaptureHelper.takeScreenshot(this) { _, msg ->
+                    toast(msg)
+                    if (!overlayUiEnabled()) stopSelf()
+                }
+                return if (overlayUiEnabled()) START_STICKY else START_NOT_STICKY
+            }
             ACTION_SHOW_PANEL -> if (!panelVisible) showPanel()
             ACTION_TOGGLE_PANEL -> if (panelVisible) hidePanel() else showPanel()
             ACTION_TOGGLE_HUD -> {
@@ -138,6 +179,7 @@ class InGameOverlayService : Service() {
             }
             ACTION_START, null -> {
                 removeViewSafe(edgeHandleView); edgeHandleView = null
+                if (!overlayUiEnabled()) return START_STICKY
                 addEdgeHandle()
                 if (hudEnabled) {
                     removeViewSafe(hudView); hudView = null
@@ -153,7 +195,8 @@ class InGameOverlayService : Service() {
         isRunning = false
         mainHandler.removeCallbacksAndMessages(null)
         scope.cancel()
-        if (ScreenCaptureHelper.isRecording) ScreenCaptureHelper.stopRecording()
+        // Without this foreground service the projection may not be used any more (Android 10+).
+        ScreenCaptureHelper.releaseProjection()
         removeViewSafe(edgeHandleView); edgeHandleView = null
         removeViewSafe(hudView); hudView = null
         removeViewSafe(panelView); panelView = null
@@ -329,12 +372,38 @@ class InGameOverlayService : Service() {
         val textCol = pal.text.toArgb()
         val subCol = pal.sub.toArgb()
         val onAccCol = pal.onAccent.toArgb()
+        focusRingColor = textCol
 
-        val root = LinearLayout(this).apply {
+        // Controller support: B (A with Nintendo layout) or Back closes, A (B) activates the focused button.
+        val swap = getSharedPreferences("retroportal", MODE_PRIVATE).getBoolean("swap_buttons", false)
+        val backCode = if (swap) KeyEvent.KEYCODE_BUTTON_A else KeyEvent.KEYCODE_BUTTON_B
+        val okCode = if (swap) KeyEvent.KEYCODE_BUTTON_B else KeyEvent.KEYCODE_BUTTON_A
+        var firstButton: View? = null
+
+        val root = object : LinearLayout(this) {
+            override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+                when (event.keyCode) {
+                    KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_ESCAPE, backCode -> {
+                        if (event.action == KeyEvent.ACTION_UP) hidePanel()
+                        return true
+                    }
+                    okCode -> {
+                        if (event.action == KeyEvent.ACTION_UP) {
+                            val focused = findFocus()
+                            if (focused != null && focused !== this) focused.performClick() else firstButton?.requestFocus()
+                        }
+                        return true
+                    }
+                }
+                return super.dispatchKeyEvent(event)
+            }
+        }.apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
             setBackgroundColor(Color.parseColor("#73000000"))
             setOnClickListener { hidePanel() }
+            // Clickable layouts become focusable by default on Android 8+; keep D-pad focus on the buttons.
+            isFocusable = false
         }
 
         val drawer = LinearLayout(this).apply {
@@ -348,6 +417,7 @@ class InGameOverlayService : Service() {
                 setStroke(dp(2), accent)
             }
             setOnClickListener { }
+            isFocusable = false
         }
 
         // Header matching PortalRetro launcher
@@ -401,6 +471,7 @@ class InGameOverlayService : Service() {
             styleBtn(hudBtn, if (hudEnabled) accent else surface, if (hudEnabled) accent else pal.dim.toArgb(), r)
         }
         buttonsCol.addView(hudBtn, btnLp())
+        firstButton = hudBtn
 
         // Anbernic-specific hardware controls (only shown on supported devices)
         if (Rg477mHardware.hasAnbernicHardware(this)) {
@@ -498,9 +569,12 @@ class InGameOverlayService : Service() {
         val mediaRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val shotBtn = makeBtn("SHOT", surface, textCol, pal.dim.toArgb(), pal.dim.toArgb(), r, tf, R.drawable.ic_ui_camera, centered = true) {
             hidePanel()
-            mainHandler.postDelayed({
-                ScreenCaptureHelper.takeScreenshot(this) { _, msg -> toast(msg) }
-            }, 220L)
+            if (!ScreenCaptureHelper.hasPermission()) {
+                // No consent yet (or the last session ended): ask right here instead of sending the user to Settings.
+                CaptureConsentActivity.request(this, CaptureConsentActivity.PENDING_SHOT)
+            } else {
+                mainHandler.postDelayed({ doScreenshot() }, 220L)
+            }
         }
         val recActive = ScreenCaptureHelper.isRecording
         val recBtn = makeBtn(
@@ -523,12 +597,11 @@ class InGameOverlayService : Service() {
                 updateHudText()
             } else {
                 hidePanel()
-                mainHandler.postDelayed({
-                    val (ok, msg) = ScreenCaptureHelper.startRecording(this)
-                    toast(msg)
-                    if (ok && hudView == null) showHud()
-                    updateHudText()
-                }, 200L)
+                if (!ScreenCaptureHelper.hasPermission()) {
+                    CaptureConsentActivity.request(this, CaptureConsentActivity.PENDING_RECORD)
+                } else {
+                    mainHandler.postDelayed({ doStartRecording() }, 200L)
+                }
             }
         }
         mediaRow.addView(shotBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = dp(4) })
@@ -553,7 +626,20 @@ class InGameOverlayService : Service() {
             wm.addView(root, params)
             panelView = root
             panelVisible = true
+            // Works when opened by hotkey (non-touch mode); after a touch swipe the first D-pad press focuses.
+            root.post { firstButton?.requestFocus() }
         }
+    }
+
+    private fun doScreenshot() {
+        ScreenCaptureHelper.takeScreenshot(this) { _, msg -> toast(msg) }
+    }
+
+    private fun doStartRecording() {
+        val (ok, msg) = ScreenCaptureHelper.startRecording(this)
+        toast(msg)
+        if (ok && hudView == null) showHud()
+        updateHudText()
     }
 
     private fun hidePanel() {
@@ -587,6 +673,12 @@ class InGameOverlayService : Service() {
         setTextColor(textColor)
         setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
         typeface = Typeface.create(tf, Typeface.BOLD)
+        isFocusable = true
+        isClickable = true
+        setOnFocusChangeListener { v, hasFocus ->
+            val s = if (hasFocus) 1.035f else 1f
+            v.animate().scaleX(s).scaleY(s).setDuration(100L).start()
+        }
         gravity = if (centered) Gravity.CENTER else Gravity.CENTER_VERTICAL or Gravity.START
         setPadding(dp(if (centered) 10 else 12), dp(9), dp(10), dp(9))
         setBtnIcon(this, iconRes, textColor)
@@ -594,11 +686,17 @@ class InGameOverlayService : Service() {
         setOnClickListener { onClick() }
     }
 
+    /** Button background with the launcher's focus look: a 3dp text-colored frame when focused. */
     private fun styleBtn(tv: TextView, bgColor: Int, strokeColor: Int, radius: Float) {
-        tv.background = GradientDrawable().apply {
+        fun frame(width: Int, color: Int) = GradientDrawable().apply {
             cornerRadius = radius
             setColor(bgColor)
-            setStroke(dp(1), withAlpha(strokeColor, 0.55f))
+            setStroke(width, color)
+        }
+        tv.background = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), frame(dp(3), focusRingColor))
+            addState(intArrayOf(android.R.attr.state_pressed), frame(dp(2), focusRingColor))
+            addState(intArrayOf(), frame(dp(1), withAlpha(strokeColor, 0.55f)))
         }
     }
 

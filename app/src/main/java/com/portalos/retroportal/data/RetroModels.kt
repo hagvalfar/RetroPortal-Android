@@ -10,6 +10,8 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
+import androidx.core.content.FileProvider
+import java.io.File
 
 data class RetroSystemSpec(
     val id: String,
@@ -150,6 +152,26 @@ object AppLauncher {
         return runCatching { context.startActivity(intent) }.isSuccess
     }
 
+    /**
+     * A URI another app may open. Device-wide scans produce file:// URIs, and handing those to
+     * another app throws FileUriExposedException on Android 7+, so they are wrapped by our FileProvider.
+     */
+    private fun shareableUri(context: Context, uri: Uri): Uri {
+        if (uri.scheme != "file") return uri
+        val path = uri.path ?: return uri
+        return runCatching {
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", File(path))
+        }.getOrDefault(uri)
+    }
+
+    /** RetroArch's ROM extra expects a plain filesystem path, not a file:// URI string. */
+    private fun retroArchRomArg(uri: Uri): String =
+        if (uri.scheme == "file") uri.path ?: uri.toString() else uri.toString()
+
+    /** The config RetroArch itself uses when opened from its own icon. */
+    private fun retroArchConfigPath(pkg: String): String =
+        "${android.os.Environment.getExternalStorageDirectory().absolutePath}/Android/data/$pkg/files/retroarch.cfg"
+
     fun launchGame(
         context: Context,
         spec: RetroSystemSpec,
@@ -160,13 +182,14 @@ object AppLauncher {
             if (!preferredPackage.isNullOrBlank()) add(preferredPackage)
             addAll(spec.standalonePackages)
         }.distinct()
+        val romUri = shareableUri(context, game.uri)
 
         // 1. Prefer user choice or standalone emulator (e.g. ARMSX2 for PS2, Dolphin for GC/Wii, PPSSPP for PSP)
         for (pkg in ordered) {
             if (pkg == "com.retroarch.aarch64" || pkg == "com.retroarch") continue
             val standalone = context.packageManager.getLaunchIntentForPackage(pkg) ?: continue
             val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(game.uri, "*/*")
+                setDataAndType(romUri, "*/*")
                 setPackage(pkg)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
@@ -183,8 +206,11 @@ object AppLauncher {
             if (context.packageManager.getLaunchIntentForPackage(ra) == null) continue
             val intent = Intent(Intent.ACTION_MAIN).apply {
                 setClassName(ra, "com.retroarch.browser.retroactivity.RetroActivityFuture")
-                putExtra("ROM", game.uri.toString())
+                putExtra("ROM", retroArchRomArg(game.uri))
                 spec.retroArchCore?.let { putExtra("LIBRETRO", "/data/data/$ra/cores/$it") }
+                // Without CONFIGFILE RetroArch starts with a different, empty config: controller
+                // binds/autoconfig, hotkeys and settings from the user's normal setup are missing.
+                putExtra("CONFIGFILE", retroArchConfigPath(ra))
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             if (runCatching { context.startActivity(intent) }.isSuccess) return true
